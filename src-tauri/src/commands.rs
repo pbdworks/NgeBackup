@@ -4,7 +4,7 @@ use ngebackup_core::backup::{delete_verified_sources, BackupJob, BackupTarget};
 use ngebackup_core::card::{Card, CardStatus};
 use ngebackup_core::eject::eject_device;
 use ngebackup_core::index::BackupHistoryRow;
-use ngebackup_core::projects::{list_projects, ProjectEntry};
+use ngebackup_core::projects::{list_projects as core_list_projects, ProjectEntry};
 use ngebackup_core::settings::{save_settings as persist_settings, Destination, Settings};
 use ngebackup_core::thumbs::{list_media_items, MediaItem};
 use serde::Deserialize;
@@ -101,7 +101,7 @@ pub fn list_cards(state: State<'_, AppState>) -> Result<Vec<Card>, String> {
 }
 
 #[tauri::command]
-pub fn list_projects_cmd(
+pub fn list_projects(
     state: State<'_, AppState>,
     destination_id: String,
 ) -> Result<Vec<ProjectEntry>, String> {
@@ -111,7 +111,7 @@ pub fn list_projects_cmd(
         .iter()
         .find(|d| d.id == destination_id)
         .ok_or_else(|| "Destination not found".to_string())?;
-    list_projects(&dest.path).map_err(|e| e.to_string())
+    core_list_projects(&dest.path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

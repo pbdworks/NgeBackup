@@ -4,7 +4,7 @@ mod tray;
 
 use commands::{
     add_destination, cancel_backup, delete_verified, eject_card, get_history, get_settings,
-    get_thumbnail, list_cards, list_media, list_projects_cmd, open_external,
+    get_thumbnail, list_cards, list_media, list_projects, open_external,
     project_folder_basename, remove_destination, save_settings, start_backup,
     update_card_status_in_state,
 };
@@ -264,7 +264,7 @@ pub fn run() {
             add_destination,
             remove_destination,
             list_cards,
-            list_projects_cmd,
+            list_projects,
             start_backup,
             cancel_backup,
             list_media,
