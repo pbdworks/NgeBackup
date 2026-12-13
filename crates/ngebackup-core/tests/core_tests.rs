@@ -3,13 +3,18 @@ use ngebackup_core::backup::{
     delete_verified_sources, run_backup, BackupJob, BackupReport, BackupTarget, FileOutcome,
     FileReport, ProgressPhase,
 };
-use ngebackup_core::card::{detect_camera_card, CardKind};
+use ngebackup_core::card::{detect_camera_card, inspect_card_fast, CardKind};
 use ngebackup_core::classify::{scan_and_classify, MediaKind};
 use ngebackup_core::index::IndexDb;
-use ngebackup_core::mounts::{parse_mountinfo, unescape_mount_field};
+use ngebackup_core::mounts::{
+    gvfs_camera_label, parse_mountinfo, scan_gvfs_camera_mounts, unescape_mount_field,
+    DriveWatcher, MountEvent, MountWatcher,
+};
 use ngebackup_core::naming::{parse_project_folder, project_folder_name, unique_dest_name};
 use ngebackup_core::projects::list_projects;
+use ngebackup_core::thumbs::Thumbnailer;
 use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -407,4 +412,98 @@ fn test_cancel_leaves_no_part_files() {
             entry.path().display()
         );
     }
+}
+
+#[test]
+fn test_gvfs_camera_detection_labels_and_watcher() {
+    assert_eq!(
+        gvfs_camera_label("gphoto2:host=NIKON_NIKON_DSC_Z_30_0000007004613", None),
+        "NIKON DSC Z 30"
+    );
+    assert_eq!(
+        gvfs_camera_label("mtp:host=SONY_ILCE-7M4_00112233", Some("SD Card")),
+        "SONY ILCE-7M4 (SD Card)"
+    );
+
+    let root = tempdir().unwrap();
+    let gvfs_dir = root.path().join("gvfs");
+    let mountinfo = root.path().join("mountinfo");
+    fs::create_dir_all(&gvfs_dir).unwrap();
+    fs::write(&mountinfo, "").unwrap();
+
+    // Non-camera GVFS share must be ignored
+    fs::create_dir_all(gvfs_dir.join("smb-share:server=nas,share=docs/Photos")).unwrap();
+
+    // MTP camera with storage subdir
+    let mtp_storage = gvfs_dir
+        .join("mtp:host=SONY_ILCE-7M4_00112233")
+        .join("SD Card");
+    fs::create_dir_all(mtp_storage.join("DCIM/100MSDCF")).unwrap();
+
+    // Nikon gphoto2 camera with direct DCIM
+    let nikon_root = gvfs_dir.join("gphoto2:host=NIKON_NIKON_DSC_Z_30_0000007004613");
+    fs::create_dir_all(nikon_root.join("DCIM/102NZ_30")).unwrap();
+
+    let found = scan_gvfs_camera_mounts(&gvfs_dir);
+    assert_eq!(found.len(), 2);
+
+    let nikon_mount = found.iter().find(|m| m.mount_point == nikon_root).unwrap();
+    assert_eq!(nikon_mount.fstype, "gvfs-gphoto2");
+    let fast_card = inspect_card_fast(
+        nikon_mount.device.clone(),
+        nikon_mount.mount_point.clone(),
+        None,
+    )
+    .unwrap();
+    assert!(fast_card.scanning);
+    assert_eq!(fast_card.label, "NIKON DSC Z 30");
+
+    // MountWatcher emits Added then Removed as GVFS dir appears/disappears
+    let watcher_gvfs = root.path().join("gvfs_watch");
+    fs::create_dir_all(&watcher_gvfs).unwrap();
+    let mut watcher = MountWatcher::with_paths(mountinfo, Some(watcher_gvfs.clone()));
+    assert!(watcher.poll_changes().is_empty());
+
+    let cam_dir = watcher_gvfs.join("gphoto2:host=NIKON_NIKON_DSC_Z_30_0000007004613");
+    fs::create_dir_all(cam_dir.join("DCIM/102NZ_30")).unwrap();
+    let added = watcher.poll_changes();
+    assert_eq!(added.len(), 1);
+    assert!(matches!(&added[0], MountEvent::Added(m) if m.mount_point == cam_dir));
+
+    fs::remove_dir_all(&cam_dir).unwrap();
+    let removed = watcher.poll_changes();
+    assert_eq!(removed.len(), 1);
+    assert!(matches!(&removed[0], MountEvent::Removed(m) if m.mount_point == cam_dir));
+}
+
+#[test]
+fn test_exif_embedded_thumbnail_extraction() {
+    let root = tempdir().unwrap();
+    let cache_dir = root.path().join("cache");
+    let jpg_path = root.path().join("DSC_0001.JPG");
+
+    // Encode a valid 160x120 JPEG thumbnail to embed inside APP1
+    let thumb_img = image::DynamicImage::new_rgb8(160, 120);
+    let mut thumb_bytes = Vec::new();
+    thumb_img
+        .write_to(&mut Cursor::new(&mut thumb_bytes), image::ImageFormat::Jpeg)
+        .unwrap();
+    assert!(thumb_bytes.len() >= 1024);
+
+    // Construct a synthetic JPEG file whose APP1 contains the 160x120 thumbnail,
+    // followed by unreadable/dummy primary payload to prove fast EXIF extraction succeeds.
+    let mut file_bytes = Vec::new();
+    file_bytes.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10]);
+    file_bytes.extend_from_slice(b"Exif\0\0");
+    file_bytes.extend_from_slice(&thumb_bytes);
+    file_bytes.extend(std::iter::repeat_n(0x00u8, 256 * 1024));
+    fs::write(&jpg_path, &file_bytes).unwrap();
+
+    let thumbnailer = Thumbnailer::new(&cache_dir);
+    let out = thumbnailer.get_thumbnail(&jpg_path).unwrap();
+    assert!(out.exists());
+
+    let loaded = image::open(&out).unwrap();
+    assert_eq!(loaded.width(), 160);
+    assert_eq!(loaded.height(), 120);
 }

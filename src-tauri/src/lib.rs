@@ -9,14 +9,15 @@ use commands::{
     update_card_status_in_state,
 };
 use ngebackup_core::backup::{BackupProgress, BackupReport};
-use ngebackup_core::card::{inspect_card, Card, CardStatus};
+use ngebackup_core::card::{inspect_card_fast, Card, CardStatus};
 use ngebackup_core::eject::eject_device;
 use ngebackup_core::index::IndexDb;
 use ngebackup_core::mounts::{resolve_fs_uuid, DriveWatcher, MountEvent, MountWatcher};
 use ngebackup_core::queue::{BackupQueue, QueueEventHandler};
 use ngebackup_core::settings::{load_settings, Settings};
-use ngebackup_core::thumbs::Thumbnailer;
+use ngebackup_core::thumbs::{scan_card_media, MediaItem, Thumbnailer};
 use notify::{notify_backup_done, notify_backup_failed, notify_card_detected, show_main_window};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,6 +33,7 @@ pub struct AppState {
     pub queue: BackupQueue,
     pub handler: Arc<TauriQueueHandler>,
     pub thumbnailer: Arc<Thumbnailer>,
+    pub media_cache: Arc<Mutex<HashMap<Uuid, Vec<MediaItem>>>>,
 }
 
 pub struct TauriQueueHandler {
@@ -136,6 +138,7 @@ fn spawn_mount_watcher(
     app: AppHandle,
     cards: Arc<Mutex<Vec<Card>>>,
     settings: Arc<Mutex<Settings>>,
+    media_cache: Arc<Mutex<HashMap<Uuid, Vec<MediaItem>>>>,
 ) {
     std::thread::spawn(move || {
         let mut watcher = MountWatcher::new();
@@ -147,27 +150,78 @@ fn spawn_mount_watcher(
                 match ev {
                     MountEvent::Added(mount) => {
                         let fs_uuid = resolve_fs_uuid(&mount.device);
-                        if let Some(card) = inspect_card(mount.device, mount.mount_point, fs_uuid) {
+                        if let Some(card) =
+                            inspect_card_fast(mount.device, mount.mount_point, fs_uuid)
+                        {
+                            let card_id = card.id;
+                            let card_mount = card.mount_point.clone();
                             let label = card.label.clone();
+                            let mut inserted = false;
                             if let Ok(mut list) = cards.lock() {
                                 if !list.iter().any(|c| c.mount_point == card.mount_point) {
                                     list.push(card);
                                     changed = true;
+                                    inserted = true;
                                 }
                             }
-                            let lang = settings
-                                .lock()
-                                .map(|s| s.language.clone())
-                                .unwrap_or_else(|_| "auto".to_string());
-                            notify_card_detected(&app, &lang, &label);
+                            if inserted {
+                                let lang = settings
+                                    .lock()
+                                    .map(|s| s.language.clone())
+                                    .unwrap_or_else(|_| "auto".to_string());
+                                notify_card_detected(&app, &lang, &label);
+
+                                let app_bg = app.clone();
+                                let cards_bg = Arc::clone(&cards);
+                                let cache_bg = Arc::clone(&media_cache);
+                                std::thread::spawn(move || {
+                                    let (photo_count, video_count, media_bytes, items) =
+                                        match scan_card_media(&card_mount) {
+                                            Ok(res) => res,
+                                            Err(_) => (0, 0, 0, Vec::new()),
+                                        };
+                                    let still_present = if let Ok(mut list) = cards_bg.lock() {
+                                        if let Some(c) = list.iter_mut().find(|c| c.id == card_id) {
+                                            c.photo_count = photo_count;
+                                            c.video_count = video_count;
+                                            c.media_bytes = media_bytes;
+                                            c.scanning = false;
+                                            let _ = app_bg.emit("cards-changed", list.clone());
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    } else {
+                                        false
+                                    };
+                                    if still_present {
+                                        if let Ok(mut cache) = cache_bg.lock() {
+                                            cache.insert(card_id, items);
+                                        }
+                                    }
+                                });
+                            }
                         }
                     }
                     MountEvent::Removed(mount) => {
+                        let mut removed_ids = Vec::new();
                         if let Ok(mut list) = cards.lock() {
                             let before = list.len();
+                            for c in list.iter() {
+                                if c.mount_point == mount.mount_point {
+                                    removed_ids.push(c.id);
+                                }
+                            }
                             list.retain(|c| c.mount_point != mount.mount_point);
                             if list.len() != before {
                                 changed = true;
+                            }
+                        }
+                        if !removed_ids.is_empty() {
+                            if let Ok(mut cache) = media_cache.lock() {
+                                for id in removed_ids {
+                                    cache.remove(&id);
+                                }
                             }
                         }
                     }
@@ -217,6 +271,7 @@ pub fn run() {
             let cards = Arc::new(Mutex::new(Vec::new()));
             let settings = Arc::new(Mutex::new(settings_val.clone()));
             let thumbnailer = Arc::new(Thumbnailer::new(&cache_dir));
+            let media_cache = Arc::new(Mutex::new(HashMap::new()));
 
             let handler = Arc::new(TauriQueueHandler {
                 app: app.handle().clone(),
@@ -237,6 +292,7 @@ pub fn run() {
                 queue,
                 handler,
                 thumbnailer,
+                media_cache: Arc::clone(&media_cache),
             });
 
             if let Err(err) = tray::setup_tray(app.handle(), &settings_val.language) {
@@ -247,7 +303,7 @@ pub fn run() {
                 show_main_window(app.handle());
             }
 
-            spawn_mount_watcher(app.handle().clone(), cards, settings);
+            spawn_mount_watcher(app.handle().clone(), cards, settings, media_cache);
             Ok(())
         })
         .on_window_event(|window, event| {

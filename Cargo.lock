@@ -2155,6 +2155,7 @@ name = "ngebackup"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "gio",
  "ngebackup-core",
  "notify-rust",
  "serde",

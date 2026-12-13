@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fade } from 'svelte/transition';
 	import { api } from '$lib/api';
 	import { languageSetting, t } from '$lib/i18n';
 	import type { Settings } from '$lib/types';
@@ -76,7 +77,7 @@
 				<p class="text-xs text-[var(--color-ink-muted)]">{$t('settings.noDest')}</p>
 			{:else}
 				{#each settings.destinations as dest (dest.id)}
-					<div class="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
+					<div class="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 transition-colors duration-150 hover:border-[var(--color-ink-muted)]">
 						<div class="flex min-w-0 flex-1 flex-col gap-0.5">
 							<div class="flex items-center gap-2">
 								<span class="truncate text-[13px] font-medium leading-[18px] text-[var(--color-ink)]">
@@ -97,7 +98,7 @@
 						<button
 							type="button"
 							onclick={() => handleRemoveDestination(dest.id)}
-							class="shrink-0 cursor-pointer rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)]"
+							class="shrink-0 cursor-pointer rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)] active:scale-[0.97]"
 						>
 							{$t('settings.remove')}
 						</button>
@@ -126,7 +127,7 @@
 				<button
 					type="button"
 					onclick={handlePickFolder}
-					class="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
+					class="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-medium text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.97]"
 				>
 					{$t('settings.chooseFolder')}
 				</button>
@@ -135,7 +136,7 @@
 				type="button"
 				disabled={!newDestName.trim() || !newDestPath.trim()}
 				onclick={handleAddDestination}
-				class="inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)] disabled:pointer-events-none disabled:opacity-40"
+				class="inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[13px] font-medium text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
 			>
 				{$t('settings.addDest')}
 			</button>
@@ -177,12 +178,12 @@
 				<button
 					type="button"
 					onclick={handleSavePreferences}
-					class="inline-flex h-[34px] flex-1 cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-on-accent)] transition-opacity hover:opacity-90"
+					class="inline-flex h-[34px] flex-1 cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-on-accent)] transition-all duration-150 hover:opacity-90 active:scale-[0.98]"
 				>
 					{$t('settings.save')}
 				</button>
 				{#if savedNotice}
-					<span class="shrink-0 text-[11px] font-medium text-[var(--color-ink)]">
+					<span transition:fade={{ duration: 160 }} class="shrink-0 text-[11px] font-medium text-[var(--color-ink)]">
 						{$t('settings.saved')}
 					</span>
 				{/if}

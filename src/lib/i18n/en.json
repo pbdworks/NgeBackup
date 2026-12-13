@@ -22,6 +22,7 @@
     "photos": "Photos",
     "videos": "Videos",
     "mediaSize": "Media Size",
+    "scanningMedia": "Scanning media on card...",
     "destination": "Backup Destination",
     "noDestination": "No destinations yet — add one in Settings",
     "offline": "offline",
@@ -88,7 +89,10 @@
     "colStatus": "Status",
     "statusDone": "Done",
     "statusFailed": "Failed",
-    "statusCancelled": "Cancelled"
+    "statusCancelled": "Cancelled",
+    "duration": "Total time",
+    "openFolder": "Open Folder",
+    "openFolderError": "Folder not found or drive is not connected."
   },
   "settings": {
     "title": "Settings",

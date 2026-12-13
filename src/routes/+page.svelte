@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { fly } from 'svelte/transition';
 	import { api } from '$lib/api';
 	import CardView from '$lib/components/CardView.svelte';
 	import HistoryView from '$lib/components/HistoryView.svelte';
@@ -15,7 +17,20 @@
 	} from '$lib/types';
 
 	type Tab = 'cards' | 'history' | 'settings';
+	const TABS: readonly Tab[] = ['cards', 'history', 'settings'];
+
 	let activeTab = $state<Tab>('cards');
+	let slideDir = $state<1 | -1>(1);
+	let prefersReducedMotion = $state(false);
+
+	let navEl = $state<HTMLElement | null>(null);
+	let tabEls = $state<Record<Tab, HTMLButtonElement | null>>({
+		cards: null,
+		history: null,
+		settings: null
+	});
+	let indicatorLeft = $state(0);
+	let indicatorWidth = $state(0);
 
 	let cards = $state<Card[]>([]);
 	let settings = $state<Settings>({
@@ -30,6 +45,34 @@
 	let lastReport = $state<BackupReport | null>(null);
 	let errorBanner = $state<string | null>(null);
 
+	function selectTab(next: Tab) {
+		if (next === activeTab) return;
+		slideDir = TABS.indexOf(next) > TABS.indexOf(activeTab) ? 1 : -1;
+		activeTab = next;
+		if (next === 'history') {
+			refreshHistory();
+		}
+	}
+
+	function updateIndicator() {
+		const el = tabEls[activeTab];
+		if (!el) return;
+		indicatorLeft = el.offsetLeft;
+		indicatorWidth = el.offsetWidth;
+	}
+
+	$effect(() => {
+		const _deps = [
+			activeTab,
+			cards.length,
+			$t('tabs.cards'),
+			$t('tabs.history'),
+			$t('tabs.settings')
+		];
+		void _deps;
+		void tick().then(updateIndicator);
+	});
+
 	async function refreshHistory() {
 		try {
 			history = await api.getHistory(50);
@@ -40,6 +83,20 @@
 
 	onMount(() => {
 		const unsubs: Array<() => void> = [];
+
+		const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+		prefersReducedMotion = mediaQuery.matches;
+		const onMotionChange = (e: MediaQueryListEvent) => {
+			prefersReducedMotion = e.matches;
+		};
+		mediaQuery.addEventListener('change', onMotionChange);
+
+		let resizeObserver: ResizeObserver | null = null;
+		if (navEl && typeof ResizeObserver !== 'undefined') {
+			resizeObserver = new ResizeObserver(() => updateIndicator());
+			resizeObserver.observe(navEl);
+		}
+		updateIndicator();
 
 		(async () => {
 			try {
@@ -83,6 +140,8 @@
 		})();
 
 		return () => {
+			mediaQuery.removeEventListener('change', onMotionChange);
+			resizeObserver?.disconnect();
 			for (const u of unsubs) u();
 		};
 	});
@@ -98,18 +157,22 @@
 				</h1>
 			</div>
 			<nav
-				class="flex items-center gap-[2px] rounded-full border border-[var(--color-border)] bg-[var(--color-subtle)] p-[3px]"
+				bind:this={navEl}
+				class="relative flex items-center gap-[2px] rounded-full border border-[var(--color-border)] bg-[var(--color-subtle)] p-[3px]"
 				aria-label={$t('app.name')}
 			>
-				{#each ['cards', 'history', 'settings'] as tab}
+				<span
+					aria-hidden="true"
+					class="pointer-events-none absolute top-[3px] bottom-[3px] left-0 z-0 rounded-full bg-[var(--color-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-[transform,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+					style="width: {indicatorWidth}px; transform: translateX({indicatorLeft}px); opacity: {indicatorWidth > 0 ? 1 : 0};"
+				></span>
+				{#each TABS as tab}
 					<button
 						type="button"
-						onclick={() => {
-							activeTab = tab as Tab;
-							if (tab === 'history') refreshHistory();
-						}}
-						class="inline-flex cursor-pointer items-center justify-center rounded-full px-2.5 py-1 text-xs leading-4 transition-colors {activeTab === tab
-							? 'bg-[var(--color-surface)] font-semibold text-[var(--color-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+						bind:this={tabEls[tab]}
+						onclick={() => selectTab(tab)}
+						class="relative z-10 inline-flex cursor-pointer items-center justify-center rounded-full px-2.5 py-1 text-xs leading-4 transition-colors {activeTab === tab
+							? `${indicatorWidth === 0 ? 'bg-[var(--color-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] ' : ''}font-semibold text-[var(--color-ink)]`
 							: 'font-medium text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'}"
 					>
 						<span>{$t(`tabs.${tab}`)}</span>
@@ -124,28 +187,46 @@
 		</div>
 	</header>
 
-	<main class="flex-1 p-4">
-		{#if activeTab === 'cards'}
-			<CardView
-				{cards}
-				{settings}
-				{progress}
-				{lastReport}
-				{errorBanner}
-				onClearReport={() => {
-					lastReport = null;
-					errorBanner = null;
-				}}
-			/>
-		{:else if activeTab === 'history'}
-			<HistoryView {history} />
-		{:else}
-			<SettingsView
-				{settings}
-				onUpdated={(next) => {
-					settings = next;
-				}}
-			/>
-		{/if}
+	<main class="relative flex-1 overflow-x-hidden p-4">
+		<div class="grid">
+			{#key activeTab}
+				<div
+					class="col-start-1 row-start-1 min-w-0"
+					in:fly={{
+						x: prefersReducedMotion ? 0 : slideDir * 48,
+						duration: prefersReducedMotion ? 0 : 240,
+						easing: cubicOut
+					}}
+					out:fly={{
+						x: prefersReducedMotion ? 0 : -slideDir * 48,
+						duration: prefersReducedMotion ? 0 : 200,
+						easing: cubicOut
+					}}
+				>
+					{#if activeTab === 'cards'}
+						<CardView
+							{cards}
+							{settings}
+							{progress}
+							{lastReport}
+							{errorBanner}
+							onClearReport={() => {
+								lastReport = null;
+								errorBanner = null;
+							}}
+						/>
+					{:else if activeTab === 'history'}
+						<HistoryView {history} />
+					{:else}
+						<SettingsView
+							{settings}
+							onUpdated={(next) => {
+								settings = next;
+							}}
+						/>
+					{/if}
+				</div>
+			{/key}
+		</div>
 	</main>
 </div>

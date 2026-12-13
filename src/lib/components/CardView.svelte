@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { cubicOut } from 'svelte/easing';
+	import { fade, fly, scale, slide } from 'svelte/transition';
 	import { api, formatBytes, formatEta, type ProjectChoice } from '$lib/api';
 	import { t } from '$lib/i18n';
 	import type {
@@ -38,6 +40,8 @@
 	let ejectAfter = $state<boolean>(true);
 	let showPreview = $state<boolean>(false);
 	let actionError = $state<string | null>(null);
+	let startingBackup = $state<boolean>(false);
+	let errorShakeKey = $state<number>(0);
 
 	// Safe delete dialog state
 	let showDeleteModal = $state<boolean>(false);
@@ -115,11 +119,13 @@
 		} else {
 			if (!projectName.trim()) {
 				actionError = $t('cards.projectNamePlaceholder');
+				errorShakeKey++;
 				return;
 			}
 			project = { new: { date: projectDate, name: projectName.trim() } };
 		}
 
+		startingBackup = true;
 		try {
 			await api.startBackup({
 				card_id: selectedCard.id,
@@ -129,6 +135,9 @@
 			});
 		} catch (e) {
 			actionError = String(e);
+			errorShakeKey++;
+		} finally {
+			startingBackup = false;
 		}
 	}
 
@@ -205,7 +214,7 @@
 				<button
 					type="button"
 					onclick={() => (selectedCardId = card.id)}
-					class="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium leading-4 transition-colors {isSelected
+					class="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium leading-4 transition-all duration-150 active:scale-[0.97] {isSelected
 						? 'border-[var(--color-ink)] bg-[var(--color-surface)] text-[var(--color-ink)]'
 						: 'border-[var(--color-border)] bg-[var(--color-subtle)] text-[var(--color-ink)] hover:border-[var(--color-ink-muted)]'}"
 				>
@@ -222,9 +231,16 @@
 						<h3 class="truncate font-display text-[18px] font-bold leading-6 tracking-[-0.02em] text-[var(--color-ink)]">
 							{selectedCard.label}
 						</h3>
-						<p class="font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
-							{selectedCard.photo_count} {$t('cards.photos')} • {selectedCard.video_count} {$t('cards.videos')} • {formatBytes(selectedCard.media_bytes)}
-						</p>
+						{#if selectedCard.scanning}
+							<p class="inline-flex items-center gap-1.5 font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
+								<span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--color-ink)]"></span>
+								<span>{$t('cards.scanningMedia')}</span>
+							</p>
+						{:else}
+							<p class="font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
+								{selectedCard.photo_count} {$t('cards.photos')} • {selectedCard.video_count} {$t('cards.videos')} • {formatBytes(selectedCard.media_bytes)}
+							</p>
+						{/if}
 					</div>
 					{#if isBusy}
 						<StatusBadge
@@ -234,9 +250,9 @@
 					{:else}
 						<button
 							type="button"
-							disabled={selectedCard.status === 'Ejected'}
+							disabled={selectedCard.status === 'Ejected' || Boolean(selectedCard.scanning)}
 							onclick={() => (showPreview = true)}
-							class="inline-flex h-[34px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)] disabled:pointer-events-none disabled:opacity-40"
+							class="inline-flex h-[34px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
 						>
 							{$t('cards.previewBtn')}
 						</button>
@@ -248,10 +264,14 @@
 						activeProgress.bytes_total > 0
 							? Math.min(100, Math.round((activeProgress.bytes_done / activeProgress.bytes_total) * 100))
 							: 0}
-					<div class="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--color-subtle)] p-3.5">
+					<div
+						in:fly={{ y: 10, duration: 220, easing: cubicOut }}
+						class="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--color-subtle)] p-3.5"
+					>
 						<div class="flex items-center justify-between">
-							<span class="text-[13px] font-semibold leading-[18px] text-[var(--color-ink)]">
-								{$t(`progress.${activeProgress.phase}`)}
+							<span class="inline-flex items-center gap-1.5 text-[13px] font-semibold leading-[18px] text-[var(--color-ink)]">
+								<span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--color-ink)]"></span>
+								<span>{$t(`progress.${activeProgress.phase}`)}</span>
 							</span>
 							<span class="font-mono text-[13px] font-medium leading-[18px] text-[var(--color-ink)]">
 								{pct}%
@@ -259,9 +279,11 @@
 						</div>
 						<div class="h-1 w-full overflow-hidden rounded-full bg-[var(--color-border)]">
 							<div
-								class="h-full rounded-full bg-[var(--color-accent)] transition-all duration-150"
+								class="relative h-full overflow-hidden rounded-full bg-[var(--color-accent)] transition-[width] duration-200 ease-out"
 								style="width: {pct}%"
-							></div>
+							>
+								<div class="absolute inset-y-0 left-0 w-1/2 animate-[ng-shimmer_1.4s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-[var(--color-on-accent)]/35 to-transparent"></div>
+							</div>
 						</div>
 						<div class="flex items-center justify-between gap-2 font-mono text-[11px] leading-4">
 							<span class="truncate text-[var(--color-ink)]">{activeProgress.current_file || '—'}</span>
@@ -276,7 +298,7 @@
 						<button
 							type="button"
 							onclick={handleCancel}
-							class="mt-0.5 inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
+							class="mt-0.5 inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.98]"
 						>
 							{$t('progress.cancel')}
 						</button>
@@ -324,39 +346,43 @@
 							</div>
 
 							{#if projectMode === 'existing'}
-								{#if existingProjects.length === 0}
-									<p class="text-[11px] text-[var(--color-ink-muted)]">
-										{$t('cards.noProjects')}
-									</p>
-								{:else}
-									<select
-										bind:value={selectedExistingPath}
-										class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-xs text-[var(--color-ink)]"
-									>
-										{#each existingProjects as proj (proj.path)}
-											<option value={proj.path}>{proj.folder_name}</option>
-										{/each}
-									</select>
-								{/if}
-							{:else}
-								<div class="grid grid-cols-[136px_1fr] gap-2">
-									<input
-										type="date"
-										bind:value={projectDate}
-										aria-label={$t('cards.projectDate')}
-										class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 font-mono text-xs text-[var(--color-ink)]"
-									/>
-									<input
-										type="text"
-										bind:value={projectName}
-										placeholder={$t('cards.projectNamePlaceholder')}
-										aria-label={$t('cards.projectName')}
-										class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-muted)]"
-									/>
+								<div transition:slide={{ duration: 180, easing: cubicOut }}>
+									{#if existingProjects.length === 0}
+										<p class="text-[11px] text-[var(--color-ink-muted)]">
+											{$t('cards.noProjects')}
+										</p>
+									{:else}
+										<select
+											bind:value={selectedExistingPath}
+											class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-xs text-[var(--color-ink)]"
+										>
+											{#each existingProjects as proj (proj.path)}
+												<option value={proj.path}>{proj.folder_name}</option>
+											{/each}
+										</select>
+									{/if}
 								</div>
-								<div class="flex items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--color-subtle)] px-2.5 py-2 text-[11px] leading-4">
-									<span class="shrink-0 text-[var(--color-ink-muted)]">{$t('cards.folderPreview')}</span>
-									<span class="truncate font-mono text-[var(--color-ink)]">{sanitizedPreview}</span>
+							{:else}
+								<div transition:slide={{ duration: 180, easing: cubicOut }} class="flex flex-col gap-2">
+									<div class="grid grid-cols-[136px_1fr] gap-2">
+										<input
+											type="date"
+											bind:value={projectDate}
+											aria-label={$t('cards.projectDate')}
+											class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 font-mono text-xs text-[var(--color-ink)]"
+										/>
+										<input
+											type="text"
+											bind:value={projectName}
+											placeholder={$t('cards.projectNamePlaceholder')}
+											aria-label={$t('cards.projectName')}
+											class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-muted)]"
+										/>
+									</div>
+									<div class="flex items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--color-subtle)] px-2.5 py-2 text-[11px] leading-4">
+										<span class="shrink-0 text-[var(--color-ink-muted)]">{$t('cards.folderPreview')}</span>
+										<span class="truncate font-mono text-[var(--color-ink)]">{sanitizedPreview}</span>
+									</div>
 								</div>
 							{/if}
 						</div>
@@ -367,9 +393,11 @@
 						</label>
 
 						{#if actionError || errorBanner}
-							<p class="rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2 text-xs text-[var(--color-ink)]">
-								{actionError ?? errorBanner}
-							</p>
+							{#key errorShakeKey}
+								<p class="animate-[ng-shake_260ms_ease-in-out] rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2 text-xs text-[var(--color-ink)]">
+									{actionError ?? errorBanner}
+								</p>
+							{/key}
 						{/if}
 
 						<div class="grid grid-cols-[1fr_96px] gap-2 pt-0.5">
@@ -377,17 +405,37 @@
 								type="button"
 								disabled={!destinationId ||
 									selectedCard.status === 'Ejected' ||
+									startingBackup ||
 									(projectMode === 'existing' && !selectedExistingPath)}
 								onclick={handleStartBackup}
-								class="inline-flex h-10 cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-on-accent)] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
+								class="group inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-on-accent)] transition-all duration-150 hover:opacity-90 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
 							>
-								{$t('cards.backupBtn')}
+								{#if startingBackup}
+									<svg class="h-3.5 w-3.5 animate-spin" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+										<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" />
+										<path d="M14 8a6 6 0 0 0-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+									</svg>
+								{:else}
+									<svg
+										class="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-y-[1.5px]"
+										viewBox="0 0 16 16"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.6"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M8 2.5v7.5m-3-2.5L8 10.5l3-3M3.5 13h9" />
+									</svg>
+								{/if}
+								<span>{$t('cards.backupBtn')}</span>
 							</button>
 							{#if selectedCard.status !== 'Ejected'}
 								<button
 									type="button"
 									onclick={handleEject}
-									class="inline-flex h-10 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
+									class="inline-flex h-10 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.97]"
 								>
 									{$t('cards.ejectBtn')}
 								</button>
@@ -416,7 +464,11 @@
 				{ label: $t('result.renamed'), value: activeReport.renamed, danger: false },
 				{ label: $t('result.failed'), value: activeReport.failed, danger: activeReport.failed > 0 }
 			]}
-			<section class="flex flex-col gap-3.5 rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-4 {reportBorderClass}">
+			<section
+				in:fly={{ y: 14, duration: 240, easing: cubicOut }}
+				out:fade={{ duration: 140 }}
+				class="flex flex-col gap-3.5 rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-4 {reportBorderClass}"
+			>
 				<div class="flex items-start justify-between gap-2.5">
 					<div class="flex min-w-0 flex-col gap-1">
 						<h4 class="font-display text-base font-bold leading-[22px] text-[var(--color-ink)]">
@@ -489,7 +541,7 @@
 							deleteConfirmText = '';
 							showDeleteModal = true;
 						}}
-						class="inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
+						class="inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.98]"
 					>
 						{$t('result.deleteBtn')}
 					</button>
@@ -504,8 +556,16 @@
 {/if}
 
 {#if showDeleteModal}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-5" role="dialog" aria-modal="true">
-		<div class="flex w-full max-w-[360px] flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-[18px]">
+	<div
+		transition:fade={{ duration: 150 }}
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-5"
+		role="dialog"
+		aria-modal="true"
+	>
+		<div
+			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
+			class="flex w-full max-w-[360px] flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-[18px]"
+		>
 			<h3 class="font-display text-[15px] font-bold leading-5 text-[var(--color-ink)]">
 				{$t('result.deleteModalTitle')}
 			</h3>
@@ -522,7 +582,7 @@
 				<button
 					type="button"
 					onclick={() => (showDeleteModal = false)}
-					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] px-4 text-[13px] font-medium text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)]"
+					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] px-4 text-[13px] font-medium text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)] active:scale-[0.97]"
 				>
 					{$t('result.cancel')}
 				</button>
@@ -530,7 +590,7 @@
 					type="button"
 					disabled={deleteConfirmText.trim() !== $t('result.deleteConfirmWord')}
 					onclick={handleConfirmDelete}
-					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-4 text-[13px] font-medium text-[var(--color-on-accent)] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
+					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-4 text-[13px] font-medium text-[var(--color-on-accent)] transition-all duration-150 hover:opacity-90 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
 				>
 					{$t('result.confirmDelete')}
 				</button>

@@ -8,7 +8,10 @@ use std::process::Command;
 use xxhash_rust::xxh3::xxh3_64;
 
 const THUMB_WIDTH: u32 = 320;
-const RAW_SCAN_LIMIT: usize = 16 * 1024 * 1024; // 16 MiB
+const EXIF_THUMB_SCAN_LIMIT: usize = 128 * 1024; // 128 KiB
+const RAW_FAST_SCAN_LIMIT: usize = 512 * 1024; // 512 KiB
+const RAW_SCAN_LIMIT: usize = 4 * 1024 * 1024; // 4 MiB
+const EMBEDDED_PASSTHROUGH_LIMIT: usize = 192 * 1024; // 192 KiB
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaItem {
@@ -22,12 +25,22 @@ pub struct MediaItem {
     pub height: Option<u32>,
 }
 
-pub fn list_media_items(card_root: &Path) -> Result<Vec<MediaItem>> {
+/// Single-pass scan returning `(photo_count, video_count, media_bytes, media_items)`.
+pub fn scan_card_media(card_root: &Path) -> Result<(usize, usize, u64, Vec<MediaItem>)> {
     let planned = scan_and_classify(card_root)?;
-    let mut items = Vec::new();
+    let mut photos = 0usize;
+    let mut videos = 0usize;
+    let mut media_bytes = 0u64;
+    let mut items = Vec::with_capacity(planned.len());
+
     for pf in planned {
+        media_bytes = media_bytes.saturating_add(pf.size);
         if pf.sidecar_of.is_some() {
             continue;
+        }
+        match pf.kind {
+            MediaKind::Photo => photos += 1,
+            MediaKind::Video => videos += 1,
         }
         let name = pf
             .src
@@ -46,7 +59,11 @@ pub fn list_media_items(card_root: &Path) -> Result<Vec<MediaItem>> {
             height: None,
         });
     }
-    Ok(items)
+    Ok((photos, videos, media_bytes, items))
+}
+
+pub fn list_media_items(card_root: &Path) -> Result<Vec<MediaItem>> {
+    Ok(scan_card_media(card_root)?.3)
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,7 +120,7 @@ impl Thumbnailer {
         Self { thumbs_dir }
     }
 
-    pub fn get_thumbnail(&self, path: &Path) -> Option<PathBuf> {
+    pub fn cache_path_for(&self, path: &Path) -> Option<PathBuf> {
         let meta = fs::metadata(path).ok()?;
         let size = meta.len();
         let mtime = meta
@@ -115,7 +132,11 @@ impl Thumbnailer {
 
         let key_input = format!("{}|{}|{}", path.to_string_lossy(), size, mtime);
         let key = format!("{:016x}", xxh3_64(key_input.as_bytes()));
-        let out_path = self.thumbs_dir.join(format!("{key}.jpg"));
+        Some(self.thumbs_dir.join(format!("{key}.jpg")))
+    }
+
+    pub fn get_thumbnail(&self, path: &Path) -> Option<PathBuf> {
+        let out_path = self.cache_path_for(path)?;
         if out_path.exists() {
             return Some(out_path);
         }
@@ -131,7 +152,7 @@ impl Thumbnailer {
         } else if is_raw_ext(&ext) {
             generate_raw_thumb(path, &out_path)?;
         } else if is_photo_ext(&ext) {
-            generate_image_thumb(path, &out_path)?;
+            generate_image_thumb(path, &ext, &out_path)?;
         } else if is_video_ext(&ext) {
             generate_video_thumb(path, &out_path)?;
         } else {
@@ -146,9 +167,100 @@ impl Thumbnailer {
     }
 }
 
+pub fn write_jpeg_bytes_atomic(bytes: &[u8], out_path: &Path) -> Option<()> {
+    if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return None;
+    }
+    if let Some(parent) = out_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = out_path.with_extension("tmp.jpg");
+    if fs::write(&tmp, bytes).is_ok() {
+        if fs::rename(&tmp, out_path).is_ok() {
+            return Some(());
+        }
+        let _ = fs::remove_file(&tmp);
+    }
+    None
+}
+
+fn read_prefix(path: &Path, limit: usize) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let mut buf = vec![0u8; limit];
+    let mut total = 0usize;
+    while total < limit {
+        let n = file.read(&mut buf[total..]).ok()?;
+        if n == 0 {
+            break;
+        }
+        total += n;
+    }
+    buf.truncate(total);
+    Some(buf)
+}
+
+fn extract_embedded_jpeg(data: &[u8], start_offset: usize, min_len: usize) -> Option<&[u8]> {
+    let mut i = start_offset;
+    while i + 3 < data.len() {
+        if data[i] == 0xFF && data[i + 1] == 0xD8 && data[i + 2] == 0xFF {
+            let mut j = i + 3;
+            while j + 1 < data.len() {
+                if data[j] == 0xFF && data[j + 1] == 0xD9 {
+                    let slice = &data[i..=j + 1];
+                    if slice.len() >= min_len
+                        && image::load_from_memory_with_format(slice, image::ImageFormat::Jpeg)
+                            .is_ok()
+                    {
+                        return Some(slice);
+                    }
+                }
+                j += 1;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn find_largest_embedded_jpeg(data: &[u8], min_len: usize) -> Option<(&[u8], image::DynamicImage)> {
+    let mut best: Option<(&[u8], image::DynamicImage)> = None;
+    let mut best_pixels = 0u64;
+
+    let mut i = 0usize;
+    while i + 3 < data.len() {
+        if data[i] == 0xFF && data[i + 1] == 0xD8 && data[i + 2] == 0xFF {
+            let mut j = i + 3;
+            while j + 1 < data.len() {
+                if data[j] == 0xFF && data[j + 1] == 0xD9 {
+                    let slice = &data[i..=j + 1];
+                    if slice.len() >= min_len {
+                        if let Ok(img) =
+                            image::load_from_memory_with_format(slice, image::ImageFormat::Jpeg)
+                        {
+                            let pixels = (img.width() as u64) * (img.height() as u64);
+                            if pixels > best_pixels {
+                                best_pixels = pixels;
+                                best = Some((slice, img));
+                            }
+                            break;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    best
+}
+
 fn save_resized_jpeg(img: image::DynamicImage, out_path: &Path) -> Option<()> {
-    let resized = if img.width() > THUMB_WIDTH {
-        img.thumbnail(THUMB_WIDTH, u32::MAX)
+    let resized = if img.width() > THUMB_WIDTH || img.height() > THUMB_WIDTH {
+        img.resize(THUMB_WIDTH, THUMB_WIDTH, image::imageops::FilterType::Triangle)
     } else {
         img
     };
@@ -162,57 +274,43 @@ fn save_resized_jpeg(img: image::DynamicImage, out_path: &Path) -> Option<()> {
     None
 }
 
-fn generate_image_thumb(path: &Path, out_path: &Path) -> Option<()> {
+fn generate_image_thumb(path: &Path, ext: &str, out_path: &Path) -> Option<()> {
+    if matches!(ext, "jpg" | "jpeg") {
+        if let Some(head) = read_prefix(path, EXIF_THUMB_SCAN_LIMIT) {
+            if let Some(embedded) = extract_embedded_jpeg(&head, 2, 1024) {
+                if write_jpeg_bytes_atomic(embedded, out_path).is_some() {
+                    return Some(());
+                }
+            }
+        }
+    }
     let img = image::open(path).ok()?;
     save_resized_jpeg(img, out_path)
 }
 
 fn generate_raw_thumb(path: &Path, out_path: &Path) -> Option<()> {
-    let mut file = File::open(path).ok()?;
-    let mut buf = vec![0u8; RAW_SCAN_LIMIT];
-    let mut total = 0usize;
-    while total < RAW_SCAN_LIMIT {
-        let n = file.read(&mut buf[total..]).ok()?;
-        if n == 0 {
-            break;
-        }
-        total += n;
-    }
-    let data = &buf[..total];
-
-    // Find FF D8 FF ... FF D9 JPEG candidates and keep the largest one that decodes
-    let mut best: Option<image::DynamicImage> = None;
-    let mut best_pixels = 0u64;
-
-    let mut i = 0usize;
-    while i + 3 < data.len() {
-        if data[i] == 0xFF && data[i + 1] == 0xD8 && data[i + 2] == 0xFF {
-            // Find matching FF D9 after i+3
-            let mut j = i + 3;
-            while j + 1 < data.len() {
-                if data[j] == 0xFF && data[j + 1] == 0xD9 {
-                    let slice = &data[i..=j + 1];
-                    if slice.len() >= 1024 {
-                        if let Ok(img) = image::load_from_memory_with_format(slice, image::ImageFormat::Jpeg) {
-                            let pixels = (img.width() as u64) * (img.height() as u64);
-                            if pixels > best_pixels {
-                                best_pixels = pixels;
-                                best = Some(img);
-                            }
-                            break;
-                        }
-                    }
-                }
-                j += 1;
+    let fast_buf = read_prefix(path, RAW_FAST_SCAN_LIMIT)?;
+    if let Some((slice, img)) = find_largest_embedded_jpeg(&fast_buf, 4096) {
+        if slice.len() <= EMBEDDED_PASSTHROUGH_LIMIT {
+            if write_jpeg_bytes_atomic(slice, out_path).is_some() {
+                return Some(());
             }
-            i += 3;
-        } else {
-            i += 1;
         }
+        return save_resized_jpeg(img, out_path);
     }
 
-    let best_img = best?;
-    save_resized_jpeg(best_img, out_path)
+    if fast_buf.len() < RAW_FAST_SCAN_LIMIT {
+        return None;
+    }
+
+    let full_buf = read_prefix(path, RAW_SCAN_LIMIT)?;
+    let (slice, img) = find_largest_embedded_jpeg(&full_buf, 4096)?;
+    if slice.len() <= EMBEDDED_PASSTHROUGH_LIMIT {
+        if write_jpeg_bytes_atomic(slice, out_path).is_some() {
+            return Some(());
+        }
+    }
+    save_resized_jpeg(img, out_path)
 }
 
 fn run_ffmpeg_thumb(path: &Path, out_path: &Path, seek_secs: &str) -> bool {

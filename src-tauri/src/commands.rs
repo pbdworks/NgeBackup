@@ -6,7 +6,7 @@ use ngebackup_core::eject::eject_device;
 use ngebackup_core::index::BackupHistoryRow;
 use ngebackup_core::projects::{list_projects as core_list_projects, ProjectEntry};
 use ngebackup_core::settings::{save_settings as persist_settings, Destination, Settings};
-use ngebackup_core::thumbs::{list_media_items, MediaItem};
+use ngebackup_core::thumbs::{list_media_items, write_jpeg_bytes_atomic, MediaItem};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, State};
@@ -177,6 +177,12 @@ pub fn cancel_backup(state: State<'_, AppState>) -> bool {
 
 #[tauri::command]
 pub async fn list_media(state: State<'_, AppState>, card_id: Uuid) -> Result<Vec<MediaItem>, String> {
+    if let Ok(cache) = state.media_cache.lock() {
+        if let Some(cached) = cache.get(&card_id) {
+            return Ok(cached.clone());
+        }
+    }
+
     let mount_point = {
         let cards = state.cards.lock().map_err(|e| e.to_string())?;
         cards
@@ -186,11 +192,52 @@ pub async fn list_media(state: State<'_, AppState>, card_id: Uuid) -> Result<Vec
             .ok_or_else(|| "Card not found".to_string())?
     };
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let items = tauri::async_runtime::spawn_blocking(move || {
         list_media_items(&mount_point).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    if let Ok(mut cache) = state.media_cache.lock() {
+        cache.insert(card_id, items.clone());
+    }
+    Ok(items)
+}
+
+#[cfg(target_os = "linux")]
+fn try_gvfs_preview_thumb(path: &Path, out_path: &Path) -> Option<PathBuf> {
+    use gio::prelude::*;
+
+    if !path.to_string_lossy().contains("/gvfs/") {
+        return None;
+    }
+
+    let gfile = gio::File::for_path(path);
+    let info = gfile
+        .query_info(
+            "preview::icon",
+            gio::FileQueryInfoFlags::NONE,
+            gio::Cancellable::NONE,
+        )
+        .ok()?;
+    let icon = info
+        .attribute_object("preview::icon")?
+        .downcast::<gio::LoadableIcon>()
+        .ok()?;
+    let (stream, _) = icon.load(320, gio::Cancellable::NONE).ok()?;
+
+    let mut buf = Vec::new();
+    const MAX_THUMB_BYTES: usize = 2 * 1024 * 1024;
+    while buf.len() < MAX_THUMB_BYTES {
+        let chunk = stream.read_bytes(64 * 1024, gio::Cancellable::NONE).ok()?;
+        if chunk.is_empty() {
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+
+    write_jpeg_bytes_atomic(&buf, out_path)?;
+    Some(out_path.to_path_buf())
 }
 
 #[tauri::command]
@@ -200,9 +247,20 @@ pub async fn get_thumbnail(
 ) -> Result<Option<String>, String> {
     let thumbnailer = state.thumbnailer.clone();
     let p = PathBuf::from(path);
-    let out = tauri::async_runtime::spawn_blocking(move || thumbnailer.get_thumbnail(&p))
-        .await
-        .map_err(|e| e.to_string())?;
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(cached_path) = thumbnailer.cache_path_for(&p) {
+            if cached_path.exists() {
+                return Some(cached_path);
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(gvfs_thumb) = try_gvfs_preview_thumb(&p, &cached_path) {
+                return Some(gvfs_thumb);
+            }
+        }
+        thumbnailer.get_thumbnail(&p)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(out.map(|p| p.to_string_lossy().into_owned()))
 }
 

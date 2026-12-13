@@ -22,6 +22,7 @@ export interface Card {
 	video_count: number;
 	media_bytes: number;
 	status: CardStatus;
+	scanning?: boolean;
 }
 
 export interface Destination {

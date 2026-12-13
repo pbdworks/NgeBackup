@@ -19,6 +19,17 @@ fn parent_disk_device(device: &str) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 pub fn eject_device(device: &str) -> Result<()> {
+    if let Some(gvfs_path) = device.strip_prefix("gvfs:") {
+        let unmount = Command::new("gio")
+            .args(["mount", "-u", gvfs_path])
+            .output()?;
+        if !unmount.status.success() {
+            let stderr = String::from_utf8_lossy(&unmount.stderr).trim().to_string();
+            return Err(CoreError::EjectFailed(stderr));
+        }
+        return Ok(());
+    }
+
     let unmount = Command::new("udisksctl")
         .args(["unmount", "-b", device])
         .output()?;

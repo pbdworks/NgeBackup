@@ -22,6 +22,7 @@
     "photos": "Foto",
     "videos": "Video",
     "mediaSize": "Ukuran Media",
+    "scanningMedia": "Memindai media di kartu...",
     "destination": "Tujuan Backup",
     "noDestination": "Belum ada tujuan — tambah di Pengaturan",
     "offline": "tidak terhubung",
@@ -88,7 +89,10 @@
     "colStatus": "Status",
     "statusDone": "Selesai",
     "statusFailed": "Gagal",
-    "statusCancelled": "Dibatalkan"
+    "statusCancelled": "Dibatalkan",
+    "duration": "Total waktu",
+    "openFolder": "Buka Folder",
+    "openFolderError": "Folder tidak ditemukan atau drive belum terhubung."
   },
   "settings": {
     "title": "Pengaturan",

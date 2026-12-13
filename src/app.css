@@ -39,6 +39,41 @@
 	--font-mono: var(--font-mono);
 }
 
+@keyframes ng-shimmer {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(220%);
+	}
+}
+
+@keyframes ng-shake {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+	20%,
+	60% {
+		transform: translateX(-4px);
+	}
+	40%,
+	80% {
+		transform: translateX(4px);
+	}
+}
+
+@keyframes ng-fade-in {
+	from {
+		opacity: 0;
+		transform: scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
 @layer base {
 	html {
 		color-scheme: light dark;
@@ -52,6 +87,16 @@
 		line-height: 1.4;
 	}
 
+	input,
+	select {
+		transition: border-color 150ms ease, background-color 150ms ease;
+	}
+
+	input:not(:disabled):hover,
+	select:not(:disabled):hover {
+		border-color: var(--color-ink-muted);
+	}
+
 	input[type='radio'],
 	input[type='checkbox'] {
 		accent-color: var(--color-ink);
@@ -60,5 +105,42 @@
 	:focus-visible {
 		outline: 2px solid var(--color-ink);
 		outline-offset: 2px;
+	}
+
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	::-webkit-scrollbar-thumb {
+		border: 3px solid transparent;
+		border-radius: 999px;
+		background-clip: padding-box;
+		background-color: color-mix(in srgb, var(--color-ink-muted) 38%, transparent);
+		transition: background-color 180ms ease, border-width 180ms ease;
+	}
+
+	::-webkit-scrollbar-thumb:hover {
+		border-width: 1.5px;
+		background-color: color-mix(in srgb, var(--color-ink) 72%, transparent);
+	}
+
+	::-webkit-scrollbar-thumb:active {
+		border-width: 1px;
+		background-color: var(--color-ink);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
 	}
 }
