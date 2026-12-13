@@ -8,7 +8,9 @@
 		ProjectEntry,
 		Settings
 	} from '$lib/types';
+	import LogoMark from './LogoMark.svelte';
 	import PreviewModal from './PreviewModal.svelte';
+	import StatusBadge, { type MonochromeStatus } from './StatusBadge.svelte';
 
 	let {
 		cards,
@@ -157,64 +159,88 @@
 		}
 	}
 
-	function statusColor(status: Card['status']): string {
+	function badgeStatus(status: Card['status']): MonochromeStatus {
 		switch (status) {
-			case 'Running':
-				return 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300';
 			case 'Queued':
-				return 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300';
+				return 'queued';
+			case 'Running':
+				return 'running';
 			case 'Done':
-			case 'Ejected':
-				return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300';
+				return 'done';
 			case 'Failed':
-				return 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300';
+				return 'failed';
+			case 'Ejected':
+				return 'ejected';
 			default:
-				return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+				return 'detected';
 		}
+	}
+
+	function chipDotClass(status: Card['status']): string {
+		if (status === 'Failed') {
+			return 'border-2 border-[var(--color-ink)] bg-transparent';
+		}
+		if (status === 'Queued') {
+			return 'bg-[var(--color-ink-muted)]';
+		}
+		return 'bg-[var(--color-ink)]';
 	}
 </script>
 
-<div class="space-y-3">
+<div class="space-y-3.5">
 	{#if cards.length === 0}
-		<div class="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
-			<p class="text-sm font-medium">{$t('cards.emptyTitle')}</p>
-			<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{$t('cards.emptyHint')}</p>
+		<div class="flex min-h-[420px] flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-center">
+			<LogoMark size="lg" tone="outline" />
+			<p class="font-display text-[15px] font-medium leading-[22px] text-[var(--color-ink)]">
+				{$t('cards.emptyTitle')}
+			</p>
+			<p class="max-w-[290px] text-xs leading-[18px] text-[var(--color-ink-muted)]">
+				{$t('cards.emptyHint')}
+			</p>
 		</div>
 	{:else}
-		<div class="flex gap-1.5 overflow-x-auto pb-1">
+		<div class="flex items-center gap-2 overflow-x-auto pb-0.5">
 			{#each cards as card (card.id)}
+				{@const isSelected = selectedCard?.id === card.id}
 				<button
 					type="button"
 					onclick={() => (selectedCardId = card.id)}
-					class="flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition {selectedCard?.id === card.id
-						? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40'
-						: 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/70'}"
+					class="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium leading-4 transition-colors {isSelected
+						? 'border-[var(--color-ink)] bg-[var(--color-surface)] text-[var(--color-ink)]'
+						: 'border-[var(--color-border)] bg-[var(--color-subtle)] text-[var(--color-ink)] hover:border-[var(--color-ink-muted)]'}"
 				>
-					<span class="font-medium">{card.label}</span>
-					<span class="rounded px-1.5 py-0.5 text-[10px] font-medium {statusColor(card.status)}">
-						{$t(`status.${card.status}`)}
-					</span>
+					<span class="h-[7px] w-[7px] shrink-0 rounded-full {chipDotClass(card.status)}"></span>
+					<span>{card.label} · {$t(`status.${card.status}`)}</span>
 				</button>
 			{/each}
 		</div>
 
 		{#if selectedCard}
-			<div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-				<div class="flex items-start justify-between gap-2">
-					<div>
-						<h3 class="text-sm font-semibold">{selectedCard.label}</h3>
-						<p class="text-[11px] text-slate-500 dark:text-slate-400">
+			<section class="flex flex-col gap-3.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+				<div class="flex items-center justify-between gap-3">
+					<div class="flex min-w-0 flex-col gap-0.5">
+						<h3 class="truncate font-display text-[18px] font-bold leading-6 tracking-[-0.02em] text-[var(--color-ink)]">
+							{selectedCard.label}
+						</h3>
+						<p class="font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
 							{selectedCard.photo_count} {$t('cards.photos')} • {selectedCard.video_count} {$t('cards.videos')} • {formatBytes(selectedCard.media_bytes)}
 						</p>
 					</div>
-					<button
-						type="button"
-						disabled={selectedCard.status === 'Ejected'}
-						onclick={() => (showPreview = true)}
-						class="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-					>
-						{$t('cards.previewBtn')}
-					</button>
+					{#if isBusy}
+						<StatusBadge
+							status={badgeStatus(selectedCard.status)}
+							label={$t(`status.${selectedCard.status}`)}
+						/>
+					{:else}
+						<button
+							type="button"
+							disabled={selectedCard.status === 'Ejected'}
+							onclick={() => (showPreview = true)}
+							class="inline-flex h-[34px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)] disabled:pointer-events-none disabled:opacity-40"
+						>
+							{$t('cards.previewBtn')}
+						</button>
+					{/if}
 				</div>
 
 				{#if activeProgress && isBusy}
@@ -222,50 +248,56 @@
 						activeProgress.bytes_total > 0
 							? Math.min(100, Math.round((activeProgress.bytes_done / activeProgress.bytes_total) * 100))
 							: 0}
-					<div class="mt-4 space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
-						<div class="flex items-center justify-between text-xs">
-							<span class="font-medium">{$t(`progress.${activeProgress.phase}`)}</span>
-							<span class="font-mono text-[11px]">{pct}%</span>
+					<div class="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--color-subtle)] p-3.5">
+						<div class="flex items-center justify-between">
+							<span class="text-[13px] font-semibold leading-[18px] text-[var(--color-ink)]">
+								{$t(`progress.${activeProgress.phase}`)}
+							</span>
+							<span class="font-mono text-[13px] font-medium leading-[18px] text-[var(--color-ink)]">
+								{pct}%
+							</span>
 						</div>
-						<div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+						<div class="h-1 w-full overflow-hidden rounded-full bg-[var(--color-border)]">
 							<div
-								class="h-full bg-blue-600 transition-all duration-150"
+								class="h-full rounded-full bg-[var(--color-accent)] transition-all duration-150"
 								style="width: {pct}%"
 							></div>
 						</div>
-						<div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-							<span class="truncate">{activeProgress.current_file || '—'}</span>
-							<span class="shrink-0">
+						<div class="flex items-center justify-between gap-2 font-mono text-[11px] leading-4">
+							<span class="truncate text-[var(--color-ink)]">{activeProgress.current_file || '—'}</span>
+							<span class="shrink-0 text-[var(--color-ink-muted)]">
 								{activeProgress.files_done}/{activeProgress.files_total} {$t('progress.files')}
 							</span>
 						</div>
-						<div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+						<div class="flex items-center justify-between font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
 							<span>{(activeProgress.speed_bps / (1024 * 1024)).toFixed(1)} MB/s</span>
 							<span>{$t('progress.eta')}: {formatEta(activeProgress.eta_secs)}</span>
 						</div>
 						<button
 							type="button"
 							onclick={handleCancel}
-							class="mt-1 w-full rounded-md border border-red-300 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/50"
+							class="mt-0.5 inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
 						>
 							{$t('progress.cancel')}
 						</button>
 					</div>
 				{:else}
-					<div class="mt-3.5 space-y-3">
-						<div>
-							<label class="mb-1 block text-xs font-medium" for="dest-select">
+					<div class="h-px w-full bg-[var(--color-border)]"></div>
+
+					<div class="flex flex-col gap-3.5">
+						<div class="flex flex-col gap-1.5">
+							<label class="text-xs font-medium leading-4 text-[var(--color-ink)]" for="dest-select">
 								{$t('cards.destination')}
 							</label>
 							{#if settings.destinations.length === 0}
-								<p class="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+								<p class="rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2 text-xs text-[var(--color-ink)]">
 									{$t('cards.noDestination')}
 								</p>
 							{:else}
 								<select
 									id="dest-select"
 									bind:value={destinationId}
-									class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+									class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)]"
 								>
 									{#each settings.destinations as dest (dest.id)}
 										<option value={dest.id} disabled={!dest.online}>
@@ -276,28 +308,30 @@
 							{/if}
 						</div>
 
-						<div class="space-y-2">
-							<span class="block text-xs font-medium">{$t('cards.projectMode')}</span>
-							<div class="flex gap-3 text-xs">
-								<label class="flex items-center gap-1.5">
+						<div class="flex flex-col gap-2">
+							<span class="text-xs font-medium leading-4 text-[var(--color-ink)]">
+								{$t('cards.projectMode')}
+							</span>
+							<div class="flex items-center gap-4 text-[13px]">
+								<label class="inline-flex cursor-pointer items-center gap-2">
 									<input type="radio" bind:group={projectMode} value="new" />
-									{$t('cards.newProject')}
+									<span>{$t('cards.newProject')}</span>
 								</label>
-								<label class="flex items-center gap-1.5">
+								<label class="inline-flex cursor-pointer items-center gap-2">
 									<input type="radio" bind:group={projectMode} value="existing" />
-									{$t('cards.existingProject')}
+									<span>{$t('cards.existingProject')}</span>
 								</label>
 							</div>
 
 							{#if projectMode === 'existing'}
 								{#if existingProjects.length === 0}
-									<p class="text-[11px] text-slate-500 dark:text-slate-400">
+									<p class="text-[11px] text-[var(--color-ink-muted)]">
 										{$t('cards.noProjects')}
 									</p>
 								{:else}
 									<select
 										bind:value={selectedExistingPath}
-										class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+										class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-xs text-[var(--color-ink)]"
 									>
 										{#each existingProjects as proj (proj.path)}
 											<option value={proj.path}>{proj.folder_name}</option>
@@ -305,46 +339,47 @@
 									</select>
 								{/if}
 							{:else}
-								<div class="grid grid-cols-5 gap-2">
+								<div class="grid grid-cols-[136px_1fr] gap-2">
 									<input
 										type="date"
 										bind:value={projectDate}
 										aria-label={$t('cards.projectDate')}
-										class="col-span-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+										class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 font-mono text-xs text-[var(--color-ink)]"
 									/>
 									<input
 										type="text"
 										bind:value={projectName}
 										placeholder={$t('cards.projectNamePlaceholder')}
 										aria-label={$t('cards.projectName')}
-										class="col-span-3 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+										class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-muted)]"
 									/>
 								</div>
-								<p class="truncate text-[11px] text-slate-500 dark:text-slate-400">
-									{$t('cards.folderPreview')} <span class="font-mono">{sanitizedPreview}</span>
-								</p>
+								<div class="flex items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--color-subtle)] px-2.5 py-2 text-[11px] leading-4">
+									<span class="shrink-0 text-[var(--color-ink-muted)]">{$t('cards.folderPreview')}</span>
+									<span class="truncate font-mono text-[var(--color-ink)]">{sanitizedPreview}</span>
+								</div>
 							{/if}
 						</div>
 
-						<label class="flex items-center gap-2 text-xs">
-							<input type="checkbox" bind:checked={ejectAfter} class="rounded" />
+						<label class="inline-flex cursor-pointer items-center gap-2 text-[13px] leading-[18px] text-[var(--color-ink)]">
+							<input type="checkbox" bind:checked={ejectAfter} />
 							<span>{$t('cards.ejectAfter')}</span>
 						</label>
 
 						{#if actionError || errorBanner}
-							<p class="rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-950/50 dark:text-red-400">
+							<p class="rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2 text-xs text-[var(--color-ink)]">
 								{actionError ?? errorBanner}
 							</p>
 						{/if}
 
-						<div class="flex gap-2">
+						<div class="grid grid-cols-[1fr_96px] gap-2 pt-0.5">
 							<button
 								type="button"
 								disabled={!destinationId ||
 									selectedCard.status === 'Ejected' ||
 									(projectMode === 'existing' && !selectedExistingPath)}
 								onclick={handleStartBackup}
-								class="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-40"
+								class="inline-flex h-10 cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-on-accent)] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
 							>
 								{$t('cards.backupBtn')}
 							</button>
@@ -352,7 +387,7 @@
 								<button
 									type="button"
 									onclick={handleEject}
-									class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+									class="inline-flex h-10 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
 								>
 									{$t('cards.ejectBtn')}
 								</button>
@@ -360,41 +395,82 @@
 						</div>
 					</div>
 				{/if}
-			</div>
+			</section>
 		{/if}
 
 		{#if activeReport}
-			<div class="rounded-xl border border-slate-200 bg-white p-3.5 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
-				<h4 class="font-semibold">
-					{activeReport.cancelled
-						? $t('result.titleCancelled')
-						: activeReport.all_verified
-							? $t('result.titleSuccess')
-							: $t('result.titleFailed')}
-				</h4>
-				<div class="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
-					<div class="rounded bg-slate-50 px-2 py-1 dark:bg-slate-800">
-						{$t('result.copied')}: <strong>{activeReport.copied}</strong>
+			{@const reportStatus: MonochromeStatus = activeReport.cancelled
+				? 'queued'
+				: activeReport.failed > 0 || !activeReport.all_verified
+					? 'failed'
+					: 'done'}
+			{@const reportBorderClass =
+				activeReport.failed > 0
+					? 'border-[1.5px] border-dashed border-[var(--color-ink)]'
+					: activeReport.all_verified
+						? 'border border-[var(--color-ink)]'
+						: 'border border-[var(--color-border)]'}
+			{@const statTiles = [
+				{ label: $t('result.copied'), value: activeReport.copied, danger: false },
+				{ label: $t('result.skipped'), value: activeReport.skipped, danger: false },
+				{ label: $t('result.renamed'), value: activeReport.renamed, danger: false },
+				{ label: $t('result.failed'), value: activeReport.failed, danger: activeReport.failed > 0 }
+			]}
+			<section class="flex flex-col gap-3.5 rounded-[var(--radius-lg)] bg-[var(--color-surface)] p-4 {reportBorderClass}">
+				<div class="flex items-start justify-between gap-2.5">
+					<div class="flex min-w-0 flex-col gap-1">
+						<h4 class="font-display text-base font-bold leading-[22px] text-[var(--color-ink)]">
+							{activeReport.cancelled
+								? $t('result.titleCancelled')
+								: activeReport.all_verified
+									? $t('result.titleSuccess')
+									: $t('result.titleFailed')}
+						</h4>
+						<span class="truncate font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
+							{activeReport.project_path}
+						</span>
 					</div>
-					<div class="rounded bg-slate-50 px-2 py-1 dark:bg-slate-800">
-						{$t('result.skipped')}: <strong>{activeReport.skipped}</strong>
-					</div>
-					<div class="rounded bg-slate-50 px-2 py-1 dark:bg-slate-800">
-						{$t('result.renamed')}: <strong>{activeReport.renamed}</strong>
-					</div>
-					<div class="rounded bg-slate-50 px-2 py-1 dark:bg-slate-800">
-						{$t('result.failed')}: <strong>{activeReport.failed}</strong>
-					</div>
+					<StatusBadge
+						status={reportStatus}
+						label={activeReport.cancelled
+							? $t('history.statusCancelled')
+							: activeReport.all_verified
+								? $t('history.statusDone')
+								: $t('history.statusFailed')}
+					/>
 				</div>
 
-				<p class="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+				<div class="grid grid-cols-2 gap-2">
+					{#each statTiles as tile}
+						<div
+							class="flex flex-col gap-0.5 rounded-[var(--radius-md)] px-3 py-2.5 {tile.danger
+								? 'border-[1.5px] border-dashed border-[var(--color-ink)] bg-[var(--color-surface)]'
+								: 'border border-[var(--color-border)] bg-[var(--color-subtle)]'}"
+						>
+							<span
+								class="text-[11px] leading-4 {tile.danger
+									? 'font-semibold text-[var(--color-ink)]'
+									: 'text-[var(--color-ink-muted)]'}"
+							>
+								{tile.label}
+							</span>
+							<strong class="font-display text-[18px] font-semibold leading-6 tracking-[-0.02em] text-[var(--color-ink)]">
+								{tile.value}
+							</strong>
+						</div>
+					{/each}
+				</div>
+
+				<p class="text-xs leading-4 text-[var(--color-ink-muted)]">
 					{selectedCard?.status === 'Ejected' ? $t('result.ejected') : $t('result.notEjected')}
 				</p>
 
 				{#if activeReport.failed > 0}
-					<div class="mt-2 space-y-1">
-						<p class="font-medium text-red-600 dark:text-red-400">{$t('result.failedFiles')}:</p>
-						<ul class="max-h-24 space-y-0.5 overflow-y-auto text-[11px] text-red-600 dark:text-red-400">
+					<div class="flex flex-col gap-1 rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2.5">
+						<p class="text-[11px] font-semibold leading-4 text-[var(--color-ink)]">
+							{$t('result.failedFiles')}
+						</p>
+						<ul class="max-h-24 space-y-0.5 overflow-y-auto font-mono text-[10px] leading-[14px] text-[var(--color-ink)]">
 							{#each activeReport.files.filter((f) => typeof f.outcome === 'object') as f}
 								<li class="truncate">{f.src}</li>
 							{/each}
@@ -403,7 +479,7 @@
 				{/if}
 
 				{#if deletedCountMsg !== null}
-					<p class="mt-2 rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+					<p class="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-subtle)] px-3 py-2 text-xs text-[var(--color-ink)]">
 						{$t('result.deletedNotice', { count: deletedCountMsg })}
 					</p>
 				{:else if activeReport.all_verified && activeReport.failed === 0 && selectedCard && selectedCard.status !== 'Ejected'}
@@ -413,12 +489,12 @@
 							deleteConfirmText = '';
 							showDeleteModal = true;
 						}}
-						class="mt-2.5 w-full rounded-md border border-red-300 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/40"
+						class="inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
 					>
 						{$t('result.deleteBtn')}
 					</button>
 				{/if}
-			</div>
+			</section>
 		{/if}
 	{/if}
 </div>
@@ -428,25 +504,25 @@
 {/if}
 
 {#if showDeleteModal}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
-		<div class="w-full max-w-sm rounded-xl bg-white p-4 shadow-xl dark:bg-slate-900">
-			<h3 class="text-sm font-semibold text-red-600 dark:text-red-400">
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-5" role="dialog" aria-modal="true">
+		<div class="flex w-full max-w-[360px] flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-[18px]">
+			<h3 class="font-display text-[15px] font-bold leading-5 text-[var(--color-ink)]">
 				{$t('result.deleteModalTitle')}
 			</h3>
-			<p class="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+			<p class="text-xs leading-[18px] text-[var(--color-ink-muted)]">
 				{$t('result.deleteModalDesc')}
 			</p>
 			<input
 				type="text"
 				bind:value={deleteConfirmText}
 				placeholder={$t('result.deletePlaceholder')}
-				class="mt-3 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+				class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-xs text-[var(--color-ink)] placeholder:text-[var(--color-ink-muted)]"
 			/>
-			<div class="mt-3 flex justify-end gap-2">
+			<div class="mt-1 flex justify-end gap-2">
 				<button
 					type="button"
 					onclick={() => (showDeleteModal = false)}
-					class="rounded-md px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] px-4 text-[13px] font-medium text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)]"
 				>
 					{$t('result.cancel')}
 				</button>
@@ -454,7 +530,7 @@
 					type="button"
 					disabled={deleteConfirmText.trim() !== $t('result.deleteConfirmWord')}
 					onclick={handleConfirmDelete}
-					class="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-4 text-[13px] font-medium text-[var(--color-on-accent)] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
 				>
 					{$t('result.confirmDelete')}
 				</button>

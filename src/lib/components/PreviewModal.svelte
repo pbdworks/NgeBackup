@@ -103,28 +103,30 @@
 	});
 </script>
 
-<div class="fixed inset-0 z-40 flex flex-col bg-slate-50 dark:bg-slate-950">
-	<header class="flex items-center justify-between border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
+<div class="fixed inset-0 z-40 flex flex-col bg-[var(--color-canvas)] text-[var(--color-ink)]">
+	<header class="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
 		<div class="min-w-0">
-			<h2 class="truncate text-sm font-semibold">{$t('preview.title')}: {card.label}</h2>
+			<h2 class="truncate font-display text-[15px] font-bold tracking-[-0.02em] text-[var(--color-ink)]">
+				{$t('preview.title')}: {card.label}
+			</h2>
 		</div>
 		<button
 			type="button"
 			onclick={onClose}
-			class="rounded-md bg-slate-200 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+			class="inline-flex h-[34px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
 		>
 			{$t('preview.close')}
 		</button>
 	</header>
 
-	<div class="flex gap-1.5 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+	<div class="flex items-center gap-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5">
 		{#each ['all', 'Photo', 'Video'] as kind}
 			<button
 				type="button"
 				onclick={() => (filter = kind as 'all' | 'Photo' | 'Video')}
-				class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors {filter === kind
-					? 'bg-blue-600 text-white'
-					: 'bg-slate-200/70 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}"
+				class="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-[5px] text-xs font-medium transition-colors {filter === kind
+					? 'bg-[var(--color-ink)] text-[var(--color-on-accent)]'
+					: 'bg-[var(--color-subtle)] text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'}"
 			>
 				{kind === 'all'
 					? $t('preview.all')
@@ -135,13 +137,15 @@
 		{/each}
 	</div>
 
-	<div class="flex-1 overflow-y-auto p-3">
+	<div class="flex-1 overflow-y-auto px-4 py-3.5">
 		{#if loading}
-			<p class="py-12 text-center text-xs text-slate-500">{$t('preview.loading')}</p>
+			<p class="py-12 text-center text-xs text-[var(--color-ink-muted)]">{$t('preview.loading')}</p>
 		{:else if errorMsg}
-			<p class="py-8 text-center text-xs text-red-500">{errorMsg}</p>
+			<p class="mx-auto max-w-sm rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2 text-center text-xs text-[var(--color-ink)]">
+				{errorMsg}
+			</p>
 		{:else if filtered.length === 0}
-			<p class="py-12 text-center text-xs text-slate-500">{$t('preview.empty')}</p>
+			<p class="py-12 text-center text-xs text-[var(--color-ink-muted)]">{$t('preview.empty')}</p>
 		{:else}
 			<div class="grid grid-cols-3 gap-2">
 				{#each filtered as item (item.path)}
@@ -150,9 +154,9 @@
 						type="button"
 						use:lazyObserve={item.path}
 						onclick={() => handleItemClick(item)}
-						class="group relative flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white text-left transition hover:border-blue-500 dark:border-slate-800 dark:bg-slate-900"
+						class="group relative flex cursor-pointer flex-col overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-left transition-colors hover:border-[var(--color-ink)]"
 					>
-						<div class="relative aspect-square w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
+						<div class="relative aspect-square w-full overflow-hidden bg-[var(--color-subtle)]">
 							{#if thumbUrl}
 								<img
 									src={thumbUrl}
@@ -161,22 +165,26 @@
 									loading="lazy"
 								/>
 							{:else}
-								<div class="flex h-full w-full flex-col items-center justify-center p-2 text-slate-400">
-									<span class="text-xs font-semibold uppercase">{item.kind}</span>
+								<div class="flex h-full w-full flex-col items-center justify-center p-2 text-[var(--color-ink-muted)]">
+									<span class="font-mono text-[10px] font-semibold uppercase tracking-wider">{item.kind}</span>
 									{#if item.path in thumbs && thumbUrl === null}
-										<span class="mt-0.5 text-[10px]">{$t('preview.noThumb')}</span>
+										<span class="mt-0.5 text-[10px] font-medium">{$t('preview.noThumb')}</span>
 									{/if}
 								</div>
 							{/if}
 							{#if item.kind === 'Video'}
-								<span class="absolute right-1 bottom-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white">
+								<span class="absolute right-1.5 bottom-1.5 inline-flex h-[22px] w-[22px] items-center justify-center rounded-[6px] border border-white/15 bg-black/85 text-[9px] text-white">
 									▶
 								</span>
 							{/if}
 						</div>
-						<div class="px-1.5 py-1">
-							<p class="truncate text-[11px] font-medium">{item.name}</p>
-							<p class="text-[10px] text-slate-500 dark:text-slate-400">{formatBytes(item.size)}</p>
+						<div class="flex flex-col gap-0.5 px-2 py-1.5">
+							<p class="truncate font-mono text-[10px] leading-[14px] text-[var(--color-ink)]">
+								{item.name}
+							</p>
+							<p class="font-mono text-[10px] leading-[14px] text-[var(--color-ink-muted)]">
+								{formatBytes(item.size)}
+							</p>
 						</div>
 					</button>
 				{/each}
@@ -191,12 +199,12 @@
 		role="dialog"
 		aria-modal="true"
 	>
-		<div class="mb-2 flex w-full max-w-md items-center justify-between text-white">
-			<span class="truncate text-xs font-medium">{zoomedItem.item.name}</span>
+		<div class="mb-2 flex w-full max-w-md items-center justify-between gap-2 text-white">
+			<span class="truncate font-mono text-xs font-medium">{zoomedItem.item.name}</span>
 			<button
 				type="button"
 				onclick={() => (zoomedItem = null)}
-				class="rounded bg-white/15 px-2.5 py-1 text-xs hover:bg-white/25"
+				class="cursor-pointer rounded-[var(--radius-sm)] border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-medium hover:bg-white/25"
 			>
 				{$t('preview.close')}
 			</button>
@@ -204,7 +212,7 @@
 		<img
 			src={zoomedItem.thumbUrl}
 			alt={zoomedItem.item.name}
-			class="max-h-[75vh] max-w-full rounded-lg object-contain shadow-lg"
+			class="max-h-[75vh] max-w-full rounded-[var(--radius-md)] object-contain shadow-lg"
 		/>
 	</div>
 {/if}

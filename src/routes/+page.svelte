@@ -3,6 +3,7 @@
 	import { api } from '$lib/api';
 	import CardView from '$lib/components/CardView.svelte';
 	import HistoryView from '$lib/components/HistoryView.svelte';
+	import LogoMark from '$lib/components/LogoMark.svelte';
 	import SettingsView from '$lib/components/SettingsView.svelte';
 	import { languageSetting, t } from '$lib/i18n';
 	import type {
@@ -87,16 +88,19 @@
 	});
 </script>
 
-<div class="flex min-h-screen flex-col">
-	<header class="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-		<div class="flex items-center justify-between">
+<div class="flex min-h-screen flex-col bg-[var(--color-canvas)] text-[var(--color-ink)]">
+	<header class="sticky top-0 z-10 border-b border-[var(--color-border)] bg-[var(--color-surface)]/95 px-4 py-2.5 backdrop-blur">
+		<div class="flex items-center justify-between gap-2">
 			<div class="flex items-center gap-2">
-				<div class="flex h-6 w-6 items-center justify-center rounded-md bg-blue-600 text-xs font-bold text-white">
-					N
-				</div>
-				<h1 class="text-sm font-bold tracking-tight">{$t('app.name')}</h1>
+				<LogoMark size="sm" />
+				<h1 class="font-display text-[15px] font-semibold leading-5 tracking-[-0.03em] text-[var(--color-ink)]">
+					{$t('app.name')}
+				</h1>
 			</div>
-			<nav class="flex gap-1">
+			<nav
+				class="flex items-center gap-[2px] rounded-full border border-[var(--color-border)] bg-[var(--color-subtle)] p-[3px]"
+				aria-label={$t('app.name')}
+			>
 				{#each ['cards', 'history', 'settings'] as tab}
 					<button
 						type="button"
@@ -104,13 +108,13 @@
 							activeTab = tab as Tab;
 							if (tab === 'history') refreshHistory();
 						}}
-						class="rounded-md px-2.5 py-1 text-xs font-medium transition {activeTab === tab
-							? 'bg-blue-600 text-white'
-							: 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}"
+						class="inline-flex cursor-pointer items-center justify-center rounded-full px-2.5 py-1 text-xs leading-4 transition-colors {activeTab === tab
+							? 'bg-[var(--color-surface)] font-semibold text-[var(--color-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+							: 'font-medium text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'}"
 					>
-						{$t(`tabs.${tab}`)}
+						<span>{$t(`tabs.${tab}`)}</span>
 						{#if tab === 'cards' && cards.length > 0}
-							<span class="ml-1 rounded-full bg-black/15 px-1.5 text-[10px] dark:bg-white/15">
+							<span class="ml-1 inline-flex items-center justify-center rounded-full bg-[var(--color-accent-soft)] px-[5px] font-mono text-[10px] font-medium leading-[15px] text-[var(--color-ink)]">
 								{cards.length}
 							</span>
 						{/if}
@@ -120,7 +124,7 @@
 		</div>
 	</header>
 
-	<main class="flex-1 p-3">
+	<main class="flex-1 p-4">
 		{#if activeTab === 'cards'}
 			<CardView
 				{cards}

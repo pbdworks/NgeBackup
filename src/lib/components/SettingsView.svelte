@@ -65,35 +65,39 @@
 	}
 </script>
 
-<div class="space-y-4">
-	<section class="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-		<h2 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+<div class="flex flex-col gap-3">
+	<section class="flex flex-col gap-2.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5">
+		<h2 class="font-display text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-muted)]">
 			{$t('settings.destinations')}
 		</h2>
 
-		<div class="mt-2.5 space-y-2">
+		<div class="flex flex-col gap-2">
 			{#if settings.destinations.length === 0}
-				<p class="text-xs text-slate-500 dark:text-slate-400">{$t('settings.noDest')}</p>
+				<p class="text-xs text-[var(--color-ink-muted)]">{$t('settings.noDest')}</p>
 			{:else}
 				{#each settings.destinations as dest (dest.id)}
-					<div class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-xs dark:border-slate-800">
-						<div class="min-w-0">
-							<div class="flex items-center gap-1.5">
-								<span class="font-medium">{dest.name}</span>
+					<div class="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
+						<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+							<div class="flex items-center gap-2">
+								<span class="truncate text-[13px] font-medium leading-[18px] text-[var(--color-ink)]">
+									{dest.name}
+								</span>
 								<span
-									class="rounded px-1.5 py-0.5 text-[10px] {dest.online
-										? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-										: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}"
+									class="shrink-0 rounded-full px-[7px] py-[1px] text-[10px] font-medium leading-[14px] {dest.online
+										? 'border border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-on-accent)]'
+										: 'border border-[var(--color-border)] bg-[var(--color-subtle)] text-[var(--color-ink-muted)]'}"
 								>
 									{dest.online ? $t('settings.online') : $t('settings.offline')}
 								</span>
 							</div>
-							<p class="truncate text-[11px] text-slate-500 dark:text-slate-400">{dest.path}</p>
+							<p class="truncate font-mono text-[10px] leading-[14px] text-[var(--color-ink-muted)]">
+								{dest.path}
+							</p>
 						</div>
 						<button
 							type="button"
 							onclick={() => handleRemoveDestination(dest.id)}
-							class="shrink-0 rounded px-2 py-1 text-[11px] text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+							class="shrink-0 cursor-pointer rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-[var(--color-ink-muted)] transition-colors hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)]"
 						>
 							{$t('settings.remove')}
 						</button>
@@ -102,25 +106,27 @@
 			{/if}
 		</div>
 
-		<div class="mt-3 space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+		<div class="h-px w-full bg-[var(--color-border)]"></div>
+
+		<div class="flex flex-col gap-2">
 			<input
 				type="text"
 				bind:value={newDestName}
 				placeholder={$t('settings.destNamePlaceholder')}
 				aria-label={$t('settings.destName')}
-				class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+				class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-muted)]"
 			/>
-			<div class="flex gap-1.5">
+			<div class="grid grid-cols-[1fr_auto] gap-2">
 				<input
 					type="text"
 					bind:value={newDestPath}
 					placeholder={$t('settings.destPath')}
-					class="flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+					class="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-xs text-[var(--color-ink)] placeholder:text-[var(--color-ink-muted)]"
 				/>
 				<button
 					type="button"
 					onclick={handlePickFolder}
-					class="shrink-0 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+					class="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)]"
 				>
 					{$t('settings.chooseFolder')}
 				</button>
@@ -129,25 +135,27 @@
 				type="button"
 				disabled={!newDestName.trim() || !newDestPath.trim()}
 				onclick={handleAddDestination}
-				class="w-full rounded-md bg-slate-800 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40 dark:bg-slate-700 dark:hover:bg-slate-600"
+				class="inline-flex h-[34px] w-full cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-subtle)] disabled:pointer-events-none disabled:opacity-40"
 			>
 				{$t('settings.addDest')}
 			</button>
 		</div>
 	</section>
 
-	<section class="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900">
-		<h2 class="font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+	<section class="flex flex-col gap-2.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5">
+		<h2 class="font-display text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-muted)]">
 			{$t('settings.preferences')}
 		</h2>
 
-		<div class="mt-3 space-y-3">
-			<div>
-				<label class="mb-1 block font-medium" for="lang-select">{$t('settings.language')}</label>
+		<div class="flex flex-col gap-3">
+			<div class="flex flex-col gap-1.5">
+				<label class="text-xs font-medium text-[var(--color-ink)]" for="lang-select">
+					{$t('settings.language')}
+				</label>
 				<select
 					id="lang-select"
 					bind:value={language}
-					class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+					class="h-9 w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)]"
 				>
 					<option value="auto">{$t('settings.langAuto')}</option>
 					<option value="id">{$t('settings.langId')}</option>
@@ -155,26 +163,26 @@
 				</select>
 			</div>
 
-			<label class="flex items-center gap-2">
-				<input type="checkbox" bind:checked={autostart} class="rounded" />
+			<label class="inline-flex cursor-pointer items-center gap-2 text-[13px] leading-[18px] text-[var(--color-ink)]">
+				<input type="checkbox" bind:checked={autostart} />
 				<span>{$t('settings.autostart')}</span>
 			</label>
 
-			<label class="flex items-center gap-2">
-				<input type="checkbox" bind:checked={ejectAfter} class="rounded" />
+			<label class="inline-flex cursor-pointer items-center gap-2 text-[13px] leading-[18px] text-[var(--color-ink)]">
+				<input type="checkbox" bind:checked={ejectAfter} />
 				<span>{$t('settings.defaultEject')}</span>
 			</label>
 
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-2.5 pt-0.5">
 				<button
 					type="button"
 					onclick={handleSavePreferences}
-					class="flex-1 rounded-lg bg-blue-600 py-2 font-semibold text-white hover:bg-blue-700"
+					class="inline-flex h-[34px] flex-1 cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--color-on-accent)] transition-opacity hover:opacity-90"
 				>
 					{$t('settings.save')}
 				</button>
 				{#if savedNotice}
-					<span class="text-[11px] text-emerald-600 dark:text-emerald-400">
+					<span class="shrink-0 text-[11px] font-medium text-[var(--color-ink)]">
 						{$t('settings.saved')}
 					</span>
 				{/if}

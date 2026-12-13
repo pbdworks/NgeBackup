@@ -2,6 +2,7 @@
 	import { formatBytes } from '$lib/api';
 	import { t } from '$lib/i18n';
 	import type { BackupHistoryRow } from '$lib/types';
+	import StatusBadge, { type MonochromeStatus } from './StatusBadge.svelte';
 
 	let { history }: { history: BackupHistoryRow[] } = $props();
 
@@ -15,41 +16,41 @@
 		if (status === 'cancelled') return $t('history.statusCancelled');
 		return $t('history.statusFailed');
 	}
+
+	function badgeStatus(status: string): MonochromeStatus {
+		if (status === 'done') return 'done';
+		if (status === 'cancelled') return 'queued';
+		return 'failed';
+	}
 </script>
 
-<div class="space-y-2.5">
-	<h2 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+<div class="flex flex-col gap-2.5">
+	<h2 class="pb-0.5 font-display text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-muted)]">
 		{$t('history.title')}
 	</h2>
 
 	{#if history.length === 0}
-		<div class="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+		<div class="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center text-xs text-[var(--color-ink-muted)]">
 			{$t('history.empty')}
 		</div>
 	{:else}
-		<div class="space-y-2">
+		<div class="flex flex-col gap-2.5">
 			{#each history as row (row.id)}
-				<div class="rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
+				<div class="flex flex-col gap-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3">
 					<div class="flex items-center justify-between gap-2">
-						<span class="font-semibold">{row.card_label}</span>
-						<span
-							class="rounded px-1.5 py-0.5 text-[10px] font-medium {row.status === 'done'
-								? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-								: row.status === 'cancelled'
-									? 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
-									: 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300'}"
-						>
-							{statusLabel(row.status)}
+						<span class="truncate text-[13px] font-semibold leading-[18px] text-[var(--color-ink)]">
+							{row.card_label}
 						</span>
+						<StatusBadge status={badgeStatus(row.status)} label={statusLabel(row.status)} />
 					</div>
-					<p class="mt-1 truncate text-[11px] text-slate-600 dark:text-slate-300">
+					<p class="truncate font-mono text-[11px] leading-4 text-[var(--color-ink-muted)]">
 						{row.destination_name} → {row.project_path}
 					</p>
-					<div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-						<span>
-							+{row.copied + row.renamed} • ↻{row.skipped} • ✕{row.failed} ({formatBytes(row.bytes)})
+					<div class="flex items-center justify-between gap-2 text-[11px] leading-4 text-[var(--color-ink-muted)]">
+						<span class="font-mono">
+							+{row.copied + row.renamed} · ↻{row.skipped} · ✕{row.failed} ({formatBytes(row.bytes)})
 						</span>
-						<span>{formatDate(row.started_at)}</span>
+						<span class="shrink-0 whitespace-nowrap">{formatDate(row.started_at)}</span>
 					</div>
 				</div>
 			{/each}
