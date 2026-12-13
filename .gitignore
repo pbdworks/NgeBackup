@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+target/
+build/
+dist/
+.svelte-kit/
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Temporary / generated icon source
+app-icon.png
