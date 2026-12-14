@@ -288,15 +288,23 @@ fn generate_image_thumb(path: &Path, ext: &str, out_path: &Path) -> Option<()> {
     save_resized_jpeg(img, out_path)
 }
 
+fn save_embedded_or_resized(
+    slice: &[u8],
+    img: image::DynamicImage,
+    out_path: &Path,
+) -> Option<()> {
+    if slice.len() <= EMBEDDED_PASSTHROUGH_LIMIT
+        && write_jpeg_bytes_atomic(slice, out_path).is_some()
+    {
+        return Some(());
+    }
+    save_resized_jpeg(img, out_path)
+}
+
 fn generate_raw_thumb(path: &Path, out_path: &Path) -> Option<()> {
     let fast_buf = read_prefix(path, RAW_FAST_SCAN_LIMIT)?;
     if let Some((slice, img)) = find_largest_embedded_jpeg(&fast_buf, 4096) {
-        if slice.len() <= EMBEDDED_PASSTHROUGH_LIMIT {
-            if write_jpeg_bytes_atomic(slice, out_path).is_some() {
-                return Some(());
-            }
-        }
-        return save_resized_jpeg(img, out_path);
+        return save_embedded_or_resized(slice, img, out_path);
     }
 
     if fast_buf.len() < RAW_FAST_SCAN_LIMIT {
@@ -305,12 +313,7 @@ fn generate_raw_thumb(path: &Path, out_path: &Path) -> Option<()> {
 
     let full_buf = read_prefix(path, RAW_SCAN_LIMIT)?;
     let (slice, img) = find_largest_embedded_jpeg(&full_buf, 4096)?;
-    if slice.len() <= EMBEDDED_PASSTHROUGH_LIMIT {
-        if write_jpeg_bytes_atomic(slice, out_path).is_some() {
-            return Some(());
-        }
-    }
-    save_resized_jpeg(img, out_path)
+    save_embedded_or_resized(slice, img, out_path)
 }
 
 fn run_ffmpeg_thumb(path: &Path, out_path: &Path, seek_secs: &str) -> bool {
@@ -334,20 +337,14 @@ fn run_ffmpeg_thumb(path: &Path, out_path: &Path, seek_secs: &str) -> bool {
         .arg(&tmp)
         .output();
 
-    match status {
-        Ok(output) if output.status.success() && tmp.exists() => {
-            if fs::rename(&tmp, out_path).is_ok() {
-                true
-            } else {
-                let _ = fs::remove_file(&tmp);
-                false
-            }
-        }
-        _ => {
-            let _ = fs::remove_file(&tmp);
-            false
-        }
+    if matches!(
+        status,
+        Ok(output) if output.status.success() && tmp.exists() && fs::rename(&tmp, out_path).is_ok()
+    ) {
+        return true;
     }
+    let _ = fs::remove_file(&tmp);
+    false
 }
 
 fn generate_video_thumb(path: &Path, out_path: &Path) -> Option<()> {

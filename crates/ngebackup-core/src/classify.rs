@@ -58,14 +58,10 @@ pub fn is_heic_ext(ext: &str) -> bool {
 
 fn should_skip_filename(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    if lower.starts_with("._")
+    lower.starts_with("._")
         || lower == ".ds_store"
         || lower == "thumbs.db"
         || SKIP_CAMERA_XMLS.contains(&lower.as_str())
-    {
-        return true;
-    }
-    false
 }
 
 fn should_skip_dir_name(name: &str) -> bool {

@@ -52,6 +52,12 @@ pub fn save_settings(
         let _ = autolaunch.disable();
     }
 
+    if let Ok(tray_guard) = state.tray_handles.lock() {
+        if let Some(handles) = tray_guard.as_ref() {
+            handles.update_language(&settings.language);
+        }
+    }
+
     Ok(guard.clone())
 }
 

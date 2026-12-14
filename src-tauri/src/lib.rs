@@ -19,10 +19,12 @@ use ngebackup_core::thumbs::{scan_card_media, MediaItem, Thumbnailer};
 use notify::{notify_backup_done, notify_backup_failed, notify_card_detected, show_main_window};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
+use tray::TrayHandles;
 use uuid::Uuid;
 
 pub struct AppState {
@@ -34,6 +36,8 @@ pub struct AppState {
     pub handler: Arc<TauriQueueHandler>,
     pub thumbnailer: Arc<Thumbnailer>,
     pub media_cache: Arc<Mutex<HashMap<Uuid, Vec<MediaItem>>>>,
+    pub tray_available: Arc<AtomicBool>,
+    pub tray_handles: Arc<Mutex<Option<TrayHandles>>>,
 }
 
 pub struct TauriQueueHandler {
@@ -176,10 +180,7 @@ fn spawn_mount_watcher(
                                 let cache_bg = Arc::clone(&media_cache);
                                 std::thread::spawn(move || {
                                     let (photo_count, video_count, media_bytes, items) =
-                                        match scan_card_media(&card_mount) {
-                                            Ok(res) => res,
-                                            Err(_) => (0, 0, 0, Vec::new()),
-                                        };
+                                        scan_card_media(&card_mount).unwrap_or_default();
                                     let still_present = if let Ok(mut list) = cards_bg.lock() {
                                         if let Some(c) = list.iter_mut().find(|c| c.id == card_id) {
                                             c.photo_count = photo_count;
@@ -284,6 +285,15 @@ pub fn run() {
                 Arc::clone(&handler) as Arc<dyn QueueEventHandler>,
             );
 
+            let (tray_available, tray_handles) =
+                match tray::setup_tray(app.handle(), &settings_val.language) {
+                    Ok(handles) => (true, Some(handles)),
+                    Err(err) => {
+                        eprintln!("Tray icon unavailable, falling back to window mode: {err}");
+                        (false, None)
+                    }
+                };
+
             app.manage(AppState {
                 cards: Arc::clone(&cards),
                 settings: Arc::clone(&settings),
@@ -293,13 +303,11 @@ pub fn run() {
                 handler,
                 thumbnailer,
                 media_cache: Arc::clone(&media_cache),
+                tray_available: Arc::new(AtomicBool::new(tray_available)),
+                tray_handles: Arc::new(Mutex::new(tray_handles)),
             });
 
-            if let Err(err) = tray::setup_tray(app.handle(), &settings_val.language) {
-                eprintln!("Tray icon unavailable, falling back to window mode: {err}");
-            }
-
-            if !start_hidden {
+            if !start_hidden || !tray_available {
                 show_main_window(app.handle());
             }
 
@@ -309,8 +317,15 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
+                    let tray_ok = window
+                        .app_handle()
+                        .try_state::<AppState>()
+                        .map(|s| s.tray_available.load(Ordering::Relaxed))
+                        .unwrap_or(false);
+                    if tray_ok {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 }
             }
         })

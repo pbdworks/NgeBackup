@@ -1,15 +1,31 @@
 use crate::notify::{resolve_lang, show_main_window};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Wry};
 
-pub fn setup_tray(app: &AppHandle, setting_lang: &str) -> tauri::Result<()> {
-    let lang = resolve_lang(setting_lang);
-    let (open_text, quit_text) = if lang == "id" {
+pub struct TrayHandles {
+    open_item: MenuItem<Wry>,
+    quit_item: MenuItem<Wry>,
+}
+
+impl TrayHandles {
+    pub fn update_language(&self, setting_lang: &str) {
+        let (open_text, quit_text) = tray_labels(setting_lang);
+        let _ = self.open_item.set_text(open_text);
+        let _ = self.quit_item.set_text(quit_text);
+    }
+}
+
+fn tray_labels(setting_lang: &str) -> (&'static str, &'static str) {
+    if resolve_lang(setting_lang) == "id" {
         ("Buka NgeBackup", "Keluar")
     } else {
         ("Open NgeBackup", "Quit")
-    };
+    }
+}
+
+pub fn setup_tray(app: &AppHandle, setting_lang: &str) -> tauri::Result<TrayHandles> {
+    let (open_text, quit_text) = tray_labels(setting_lang);
 
     let open_item = MenuItem::with_id(app, "open", open_text, true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", quit_text, true, None::<&str>)?;
@@ -47,5 +63,19 @@ pub fn setup_tray(app: &AppHandle, setting_lang: &str) -> tauri::Result<()> {
     }
 
     builder.build(app)?;
-    Ok(())
+    Ok(TrayHandles {
+        open_item,
+        quit_item,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tray_labels;
+
+    #[test]
+    fn test_tray_labels_id_and_en() {
+        assert_eq!(tray_labels("id"), ("Buka NgeBackup", "Keluar"));
+        assert_eq!(tray_labels("en"), ("Open NgeBackup", "Quit"));
+    }
 }

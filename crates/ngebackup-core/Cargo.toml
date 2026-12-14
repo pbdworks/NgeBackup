@@ -1,6 +1,6 @@
 [package]
 name = "ngebackup-core"
-version = "0.1.0"
+version = "0.0.1-beta"
 edition = "2021"
 description = "Core camera card detection, backup, verification, indexing, and thumbnail engine for NgeBackup"
 
