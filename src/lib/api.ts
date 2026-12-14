@@ -7,6 +7,8 @@ import type {
 	BackupProgress,
 	BackupReport,
 	Card,
+	DuplicatePolicy,
+	DuplicatePrecheck,
 	MediaItem,
 	ProjectEntry,
 	Settings
@@ -25,11 +27,17 @@ export const api = {
 	listCards: () => invoke<Card[]>('list_cards'),
 	listProjects: (destinationId: string) =>
 		invoke<ProjectEntry[]>('list_projects', { destinationId }),
+	precheckBackup: (request: {
+		card_id: string;
+		destination_id: string;
+		project: ProjectChoice;
+	}) => invoke<DuplicatePrecheck>('precheck_backup', { request }),
 	startBackup: (request: {
 		card_id: string;
 		destination_id: string;
 		project: ProjectChoice;
 		eject_after: boolean;
+		duplicate_policy?: DuplicatePolicy;
 	}) => invoke<string>('start_backup', { request }),
 	cancelBackup: () => invoke<boolean>('cancel_backup'),
 	listMedia: (cardId: string) => invoke<MediaItem[]>('list_media', { cardId }),

@@ -1,6 +1,9 @@
 use crate::AppState;
 use chrono::NaiveDate;
-use ngebackup_core::backup::{delete_verified_sources, BackupJob, BackupTarget};
+use ngebackup_core::backup::{
+    delete_verified_sources, precheck_existing_backups, precheck_from_items, resolve_project_path,
+    BackupJob, BackupTarget, DuplicatePolicy, DuplicatePrecheck,
+};
 use ngebackup_core::card::{Card, CardStatus};
 use ngebackup_core::eject::eject_device;
 use ngebackup_core::index::BackupHistoryRow;
@@ -9,6 +12,7 @@ use ngebackup_core::settings::{save_settings as persist_settings, Destination, S
 use ngebackup_core::thumbs::{list_media_items, write_jpeg_bytes_atomic, MediaItem};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
@@ -22,11 +26,20 @@ pub enum ProjectChoice {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct PrecheckBackupRequest {
+    pub card_id: Uuid,
+    pub destination_id: String,
+    pub project: ProjectChoice,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct StartBackupRequest {
     pub card_id: Uuid,
     pub destination_id: String,
     pub project: ProjectChoice,
     pub eject_after: bool,
+    #[serde(default)]
+    pub duplicate_policy: DuplicatePolicy,
 }
 
 #[tauri::command]
@@ -121,6 +134,61 @@ pub fn list_projects(
 }
 
 #[tauri::command]
+pub async fn precheck_backup(
+    state: State<'_, AppState>,
+    request: PrecheckBackupRequest,
+) -> Result<DuplicatePrecheck, String> {
+    let card_mount = {
+        let cards = state.cards.lock().map_err(|e| e.to_string())?;
+        cards
+            .iter()
+            .find(|c| c.id == request.card_id)
+            .map(|c| c.mount_point.clone())
+            .ok_or_else(|| "Card not found".to_string())?
+    };
+
+    let dest_root = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings
+            .destinations
+            .iter()
+            .find(|d| d.id == request.destination_id)
+            .map(|d| d.path.clone())
+            .ok_or_else(|| "Destination not found".to_string())?
+    };
+
+    let target = match request.project {
+        ProjectChoice::Existing(p) => BackupTarget::Existing(p),
+        ProjectChoice::New { date, name } => BackupTarget::New { date, name },
+    };
+
+    let cached_items = state
+        .media_cache
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&request.card_id).cloned())
+        .map(|items| {
+            items
+                .into_iter()
+                .map(|m| (m.name, m.size))
+                .collect::<Vec<_>>()
+        });
+
+    let index = Arc::clone(&state.index);
+    if let Some(items) = cached_items {
+        let target_project_path = resolve_project_path(&dest_root, &target).map_err(|e| e.to_string())?;
+        return precheck_from_items(&items, &target_project_path, &index)
+            .map_err(|e| e.to_string());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        precheck_existing_backups(&card_mount, &dest_root, &target, &index).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn start_backup(
     state: State<'_, AppState>,
     request: StartBackupRequest,
@@ -170,6 +238,7 @@ pub fn start_backup(
         destination_root: dest_root,
         target,
         eject_after: request.eject_after,
+        duplicate_policy: request.duplicate_policy,
     };
 
     state.queue.enqueue(job, state.handler.as_ref());

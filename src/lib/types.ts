@@ -65,8 +65,17 @@ export interface BackupProgress {
 export type FileOutcome =
 	| 'Copied'
 	| 'Renamed'
+	| 'Moved'
 	| 'SkippedDuplicate'
 	| { Failed: string };
+
+export type DuplicatePolicy = 'Skip' | 'CopyAgain' | 'MoveExisting';
+
+export interface DuplicatePrecheck {
+	duplicate_count: number;
+	total_files: number;
+	existing_projects: string[];
+}
 
 export interface FileReport {
 	src: string;
@@ -85,6 +94,7 @@ export interface BackupReport {
 	copied: number;
 	skipped: number;
 	renamed: number;
+	moved?: number;
 	failed: number;
 	bytes_copied: number;
 	cancelled: boolean;
@@ -124,6 +134,7 @@ export interface BackupHistoryRow {
 	copied: number;
 	skipped: number;
 	renamed: number;
+	moved?: number;
 	failed: number;
 	bytes: number;
 }

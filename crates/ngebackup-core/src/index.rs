@@ -4,6 +4,14 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+#[derive(Debug, Clone)]
+pub struct IndexedFileMatch {
+    pub id: i64,
+    pub hash: String,
+    pub dest_path: PathBuf,
+    pub card_label: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupHistoryRow {
     pub id: String,
@@ -93,6 +101,119 @@ impl IndexDb {
             }
         }
         Ok(None)
+    }
+
+    /// Returns existing candidates by `(size, original_name)` whose destination exists outside `exclude_project_root`.
+    pub fn find_existing_candidates_outside(
+        &self,
+        size: u64,
+        original_name: &str,
+        exclude_project_root: &Path,
+    ) -> Result<Vec<IndexedFileMatch>> {
+        let conn = self.conn.lock().expect("index mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, hash, dest_path, card_label FROM files
+             WHERE size = ?1 AND original_name = ?2
+             ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![size as i64, original_name], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, hash, dest_str, card_label) = row?;
+            let path = PathBuf::from(&dest_str);
+            if !path.starts_with(exclude_project_root) && path.exists() {
+                out.push(IndexedFileMatch {
+                    id,
+                    hash,
+                    dest_path: path,
+                    card_label,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Returns a destination path for `(hash, size)` only if it lives inside `project_root` and still exists on disk.
+    pub fn find_duplicate_in_dir(
+        &self,
+        hash: &str,
+        size: u64,
+        project_root: &Path,
+    ) -> Result<Option<PathBuf>> {
+        let conn = self.conn.lock().expect("index mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT dest_path FROM files WHERE hash = ?1 AND size = ?2 ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![hash, size as i64], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            let dest_str = row?;
+            let path = PathBuf::from(&dest_str);
+            if path.starts_with(project_root) && path.exists() {
+                return Ok(Some(path));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Returns a verified `(hash, size)` match whose destination exists outside `exclude_project_root`.
+    pub fn find_duplicate_match_outside(
+        &self,
+        hash: &str,
+        size: u64,
+        exclude_project_root: &Path,
+    ) -> Result<Option<IndexedFileMatch>> {
+        let conn = self.conn.lock().expect("index mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, hash, dest_path, card_label FROM files
+             WHERE hash = ?1 AND size = ?2
+             ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![hash, size as i64], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, row_hash, dest_str, card_label) = row?;
+            let path = PathBuf::from(&dest_str);
+            if !path.starts_with(exclude_project_root) && path.exists() {
+                return Ok(Some(IndexedFileMatch {
+                    id,
+                    hash: row_hash,
+                    dest_path: path,
+                    card_label,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn update_file_dest(
+        &self,
+        id: i64,
+        new_dest_path: &Path,
+        backed_up_at: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().expect("index mutex poisoned");
+        conn.execute(
+            "UPDATE files SET dest_path = ?1, backed_up_at = ?2 WHERE id = ?3",
+            params![
+                new_dest_path.to_string_lossy().as_ref(),
+                backed_up_at,
+                id
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn insert_file(

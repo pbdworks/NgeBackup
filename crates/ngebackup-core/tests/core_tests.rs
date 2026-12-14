@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use ngebackup_core::backup::{
-    delete_verified_sources, run_backup, BackupJob, BackupReport, BackupTarget, FileOutcome,
-    FileReport, ProgressPhase,
+    delete_verified_sources, precheck_existing_backups, run_backup, BackupJob, BackupReport,
+    BackupTarget, DuplicatePolicy, FileOutcome, FileReport, ProgressPhase,
 };
 use ngebackup_core::card::{detect_camera_card, inspect_card_fast, CardKind};
 use ngebackup_core::classify::{scan_and_classify, MediaKind};
@@ -213,6 +213,7 @@ fn test_full_backup_dedup_rename_and_stale_index() {
             name: "ProjectA".into(),
         },
         eject_after: false,
+        duplicate_policy: DuplicatePolicy::Skip,
     };
 
     let rep1 = run_backup(&job1, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
@@ -241,6 +242,7 @@ fn test_full_backup_dedup_rename_and_stale_index() {
             name: "ProjectB".into(),
         },
         eject_after: false,
+        duplicate_policy: DuplicatePolicy::Skip,
     };
     let rep2 = run_backup(&job2, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
     assert!(rep2.all_verified);
@@ -263,6 +265,7 @@ fn test_full_backup_dedup_rename_and_stale_index() {
         destination_root: dest.clone(),
         target: BackupTarget::Existing(proj_c.clone()),
         eject_after: false,
+        duplicate_policy: DuplicatePolicy::Skip,
     };
     let rep3 = run_backup(&job3, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
     assert!(rep3.all_verified);
@@ -289,6 +292,7 @@ fn test_delete_verified_sources_safety() {
         copied: 1,
         skipped: 0,
         renamed: 0,
+        moved: 0,
         failed: 1,
         bytes_copied: 1,
         cancelled: false,
@@ -325,6 +329,7 @@ fn test_delete_verified_sources_safety() {
         copied: 1,
         skipped: 1,
         renamed: 0,
+        moved: 0,
         failed: 0,
         bytes_copied: 1,
         cancelled: false,
@@ -382,6 +387,7 @@ fn test_cancel_leaves_no_part_files() {
             name: "CancelTest".into(),
         },
         eject_after: false,
+        duplicate_policy: DuplicatePolicy::Skip,
     };
 
     let rep = run_backup(
@@ -506,4 +512,158 @@ fn test_exif_embedded_thumbnail_extraction() {
     let loaded = image::open(&out).unwrap();
     assert_eq!(loaded.width(), 160);
     assert_eq!(loaded.height(), 120);
+}
+
+#[test]
+fn test_duplicate_policy_copy_again() {
+    let root = tempdir().unwrap();
+    let card = root.path().join("card");
+    let dest1 = root.path().join("dest1");
+    let dest2 = root.path().join("dest2");
+    let db_path = root.path().join("index.db");
+    fs::create_dir_all(&dest1).unwrap();
+    fs::create_dir_all(&dest2).unwrap();
+
+    write_bytes(&card.join("DCIM/100NIKON/DSC_0001.JPG"), b"nikon-photo-1");
+    write_bytes(&card.join("DCIM/100NIKON/DSC_0002.JPG"), b"nikon-photo-2");
+
+    let index = Arc::new(IndexDb::open(&db_path).unwrap());
+    let date = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+
+    // Backup 1 to dest1/ProjectAlpha
+    let job1 = BackupJob {
+        id: Uuid::new_v4(),
+        card_id: Uuid::new_v4(),
+        card_label: "NIKON Z30".into(),
+        card_uuid: None,
+        card_mount: card.clone(),
+        destination_name: "SSD1".into(),
+        destination_root: dest1.clone(),
+        target: BackupTarget::New {
+            date,
+            name: "ProjectAlpha".into(),
+        },
+        eject_after: false,
+        duplicate_policy: DuplicatePolicy::CopyAgain,
+    };
+    let rep1 = run_backup(&job1, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(rep1.all_verified);
+    assert_eq!(rep1.copied, 2);
+    assert_eq!(rep1.skipped, 0);
+
+    // Backup 2 to dest2/ProjectBeta with CopyAgain -> copies all files to second project
+    let job2 = BackupJob {
+        id: Uuid::new_v4(),
+        card_id: job1.card_id,
+        card_label: "NIKON Z30".into(),
+        card_uuid: None,
+        card_mount: card.clone(),
+        destination_name: "BaliLens".into(),
+        destination_root: dest2.clone(),
+        target: BackupTarget::New {
+            date,
+            name: "ProjectBeta".into(),
+        },
+        eject_after: false,
+        duplicate_policy: DuplicatePolicy::CopyAgain,
+    };
+    let rep2 = run_backup(&job2, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(rep2.all_verified);
+    assert_eq!(rep2.copied, 2);
+    assert_eq!(rep2.skipped, 0);
+    assert!(dest1.join("2026-12-14_ProjectAlpha/Photo/DSC_0001.JPG").exists());
+    assert!(dest2.join("2026-12-14_ProjectBeta/Photo/DSC_0001.JPG").exists());
+    assert!(dest2.join("2026-12-14_ProjectBeta/Photo/DSC_0002.JPG").exists());
+
+    // Backup 3 into the exact same dest2/ProjectBeta with CopyAgain -> skips duplicates inside same project
+    let job3 = BackupJob {
+        id: Uuid::new_v4(),
+        card_id: job1.card_id,
+        card_label: "NIKON Z30".into(),
+        card_uuid: None,
+        card_mount: card,
+        destination_name: "BaliLens".into(),
+        destination_root: dest2.clone(),
+        target: BackupTarget::Existing(dest2.join("2026-12-14_ProjectBeta")),
+        eject_after: false,
+        duplicate_policy: DuplicatePolicy::CopyAgain,
+    };
+    let rep3 = run_backup(&job3, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(rep3.all_verified);
+    assert_eq!(rep3.copied, 0);
+    assert_eq!(rep3.skipped, 2);
+}
+
+#[test]
+fn test_duplicate_policy_move_existing_and_precheck() {
+    let root = tempdir().unwrap();
+    let card = root.path().join("card");
+    let dest_old = root.path().join("old_dest");
+    let dest_new = root.path().join("balilens");
+    let db_path = root.path().join("index.db");
+    fs::create_dir_all(&dest_old).unwrap();
+    fs::create_dir_all(&dest_new).unwrap();
+
+    write_bytes(&card.join("DCIM/100NIKON/DSC_0001.JPG"), b"photo-one");
+    write_bytes(&card.join("DCIM/100NIKON/DSC_0002.JPG"), b"photo-two");
+
+    let index = Arc::new(IndexDb::open(&db_path).unwrap());
+    let old_date = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+    let new_date = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+
+    let job1 = BackupJob {
+        id: Uuid::new_v4(),
+        card_id: Uuid::new_v4(),
+        card_label: "NIKON DSC Z 30".into(),
+        card_uuid: None,
+        card_mount: card.clone(),
+        destination_name: "Backup Project".into(),
+        destination_root: dest_old.clone(),
+        target: BackupTarget::New {
+            date: old_date,
+            name: "Test Backup".into(),
+        },
+        eject_after: false,
+        duplicate_policy: DuplicatePolicy::Skip,
+    };
+    let rep1 = run_backup(&job1, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
+    assert_eq!(rep1.copied, 2);
+
+    // Add 1 brand-new photo on the card before second backup
+    write_bytes(&card.join("DCIM/100NIKON/DSC_0003.JPG"), b"photo-three-new");
+
+    let new_target = BackupTarget::New {
+        date: new_date,
+        name: "Kak Arik".into(),
+    };
+    let precheck = precheck_existing_backups(&card, &dest_new, &new_target, &index).unwrap();
+    assert_eq!(precheck.duplicate_count, 2);
+    assert_eq!(precheck.total_files, 3);
+    assert_eq!(precheck.existing_projects, vec!["Test Backup".to_string()]);
+
+    let job2 = BackupJob {
+        id: Uuid::new_v4(),
+        card_id: job1.card_id,
+        card_label: "NIKON DSC Z 30".into(),
+        card_uuid: None,
+        card_mount: card,
+        destination_name: "Balilens Projects".into(),
+        destination_root: dest_new.clone(),
+        target: new_target,
+        eject_after: false,
+        duplicate_policy: DuplicatePolicy::MoveExisting,
+    };
+    let rep2 = run_backup(&job2, &index, |_| {}, Arc::new(AtomicBool::new(false))).unwrap();
+    assert!(rep2.all_verified);
+    assert_eq!(rep2.moved, 2);
+    assert_eq!(rep2.copied, 1);
+    assert_eq!(rep2.skipped, 0);
+
+    let new_proj = dest_new.join("2026-12-14_Kak Arik");
+    assert!(new_proj.join("Photo/DSC_0001.JPG").exists());
+    assert!(new_proj.join("Photo/DSC_0002.JPG").exists());
+    assert!(new_proj.join("Photo/DSC_0003.JPG").exists());
+
+    // Emptied old folder should be cleaned up automatically
+    assert!(!dest_old.join("2026-12-13_Test Backup").exists());
 }

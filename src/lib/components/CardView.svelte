@@ -7,6 +7,8 @@
 		BackupProgress,
 		BackupReport,
 		Card,
+		DuplicatePolicy,
+		DuplicatePrecheck,
 		ProjectEntry,
 		Settings
 	} from '$lib/types';
@@ -47,6 +49,16 @@
 	let showDeleteModal = $state<boolean>(false);
 	let deleteConfirmText = $state<string>('');
 	let deletedCountMsg = $state<number | null>(null);
+
+	// Duplicate policy choice modal state
+	let showDuplicateModal = $state<boolean>(false);
+	let duplicatePrecheck = $state<DuplicatePrecheck | null>(null);
+	let pendingBackupPayload = $state<{
+		card_id: string;
+		destination_id: string;
+		project: ProjectChoice;
+		eject_after: boolean;
+	} | null>(null);
 
 	const selectedCard = $derived(
 		cards.find((c) => c.id === selectedCardId) ?? cards[0] ?? null
@@ -125,13 +137,29 @@
 			project = { new: { date: projectDate, name: projectName.trim() } };
 		}
 
+		const payload = {
+			card_id: selectedCard.id,
+			destination_id: destinationId,
+			project,
+			eject_after: ejectAfter
+		};
+
 		startingBackup = true;
 		try {
+			const precheck = await api.precheckBackup({
+				card_id: payload.card_id,
+				destination_id: payload.destination_id,
+				project: payload.project
+			});
+			if (precheck.duplicate_count > 0) {
+				duplicatePrecheck = precheck;
+				pendingBackupPayload = payload;
+				showDuplicateModal = true;
+				return;
+			}
 			await api.startBackup({
-				card_id: selectedCard.id,
-				destination_id: destinationId,
-				project,
-				eject_after: ejectAfter
+				...payload,
+				duplicate_policy: 'CopyAgain'
 			});
 		} catch (e) {
 			actionError = String(e);
@@ -139,6 +167,39 @@
 		} finally {
 			startingBackup = false;
 		}
+	}
+
+	async function confirmDuplicatePolicy(policy: DuplicatePolicy) {
+		if (!pendingBackupPayload) return;
+		const payload = pendingBackupPayload;
+		showDuplicateModal = false;
+		duplicatePrecheck = null;
+		pendingBackupPayload = null;
+		startingBackup = true;
+		actionError = null;
+		try {
+			await api.startBackup({
+				...payload,
+				duplicate_policy: policy
+			});
+		} catch (e) {
+			actionError = String(e);
+			errorShakeKey++;
+		} finally {
+			startingBackup = false;
+		}
+	}
+
+	function cancelDuplicateModal() {
+		showDuplicateModal = false;
+		duplicatePrecheck = null;
+		pendingBackupPayload = null;
+	}
+
+	function formatExistingProjects(projects: string[]): string {
+		if (projects.length === 0) return '—';
+		if (projects.length <= 2) return projects.join(', ');
+		return `${projects.slice(0, 2).join(', ')} (+${projects.length - 2})`;
 	}
 
 	async function handleCancel() {
@@ -458,10 +519,15 @@
 					: activeReport.all_verified
 						? 'border border-[var(--color-ink)]'
 						: 'border border-[var(--color-border)]'}
+			{@const movedCount = activeReport.moved ?? 0}
 			{@const statTiles = [
-				{ label: $t('result.copied'), value: activeReport.copied, danger: false },
+				movedCount > 0 && activeReport.copied === 0
+					? { label: $t('result.moved'), value: movedCount, danger: false }
+					: { label: $t('result.copied'), value: activeReport.copied, danger: false },
 				{ label: $t('result.skipped'), value: activeReport.skipped, danger: false },
-				{ label: $t('result.renamed'), value: activeReport.renamed, danger: false },
+				movedCount > 0 && activeReport.copied > 0
+					? { label: $t('result.moved'), value: movedCount, danger: false }
+					: { label: $t('result.renamed'), value: activeReport.renamed, danger: false },
 				{ label: $t('result.failed'), value: activeReport.failed, danger: activeReport.failed > 0 }
 			]}
 			<section
@@ -517,6 +583,12 @@
 					{selectedCard?.status === 'Ejected' ? $t('result.ejected') : $t('result.notEjected')}
 				</p>
 
+				{#if activeReport.copied === 0 && (activeReport.moved ?? 0) === 0 && activeReport.renamed === 0 && activeReport.skipped > 0}
+					<p class="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-subtle)] px-3 py-2 text-xs leading-[18px] text-[var(--color-ink-muted)]">
+						{$t('result.allSkippedNotice')}
+					</p>
+				{/if}
+
 				{#if activeReport.failed > 0}
 					<div class="flex flex-col gap-1 rounded-[var(--radius-md)] border border-dashed border-[var(--color-ink)] bg-[var(--color-subtle)] px-3 py-2.5">
 						<p class="text-[11px] font-semibold leading-4 text-[var(--color-ink)]">
@@ -553,6 +625,70 @@
 
 {#if showPreview && selectedCard}
 	<PreviewModal card={selectedCard} onClose={() => (showPreview = false)} />
+{/if}
+
+{#if showDuplicateModal && duplicatePrecheck}
+	<div
+		transition:fade={{ duration: 150 }}
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-5"
+		role="dialog"
+		aria-modal="true"
+	>
+		<div
+			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
+			class="flex w-full max-w-[380px] flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-[18px]"
+		>
+			<h3 class="font-display text-[15px] font-bold leading-5 text-[var(--color-ink)]">
+				{$t('duplicateModal.title')}
+			</h3>
+			<p class="text-xs leading-[18px] text-[var(--color-ink-muted)]">
+				{$t('duplicateModal.desc', {
+					count: duplicatePrecheck.duplicate_count,
+					total: duplicatePrecheck.total_files,
+					projects: formatExistingProjects(duplicatePrecheck.existing_projects)
+				})}
+			</p>
+
+			<div class="flex flex-col gap-2 pt-0.5">
+				<button
+					type="button"
+					onclick={() => confirmDuplicatePolicy('CopyAgain')}
+					class="flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-[var(--radius-md)] bg-[var(--color-accent)] px-3.5 py-2.5 text-left text-[var(--color-on-accent)] transition-all duration-150 hover:opacity-90 active:scale-[0.98]"
+				>
+					<span class="text-[12.5px] font-semibold leading-4">{$t('duplicateModal.copyAgain')}</span>
+					<span class="text-[11px] leading-4 opacity-80">{$t('duplicateModal.copyAgainHint')}</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => confirmDuplicatePolicy('MoveExisting')}
+					class="flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-[var(--radius-md)] border border-[var(--color-ink)] bg-[var(--color-surface)] px-3.5 py-2.5 text-left text-[var(--color-ink)] transition-all duration-150 hover:bg-[var(--color-subtle)] active:scale-[0.98]"
+				>
+					<span class="text-[12.5px] font-semibold leading-4">{$t('duplicateModal.moveExisting')}</span>
+					<span class="text-[11px] leading-4 text-[var(--color-ink-muted)]">{$t('duplicateModal.moveExistingHint')}</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => confirmDuplicatePolicy('Skip')}
+					class="flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-subtle)] px-3.5 py-2.5 text-left text-[var(--color-ink)] transition-all duration-150 hover:border-[var(--color-ink-muted)] active:scale-[0.98]"
+				>
+					<span class="text-[12.5px] font-semibold leading-4">{$t('duplicateModal.skip')}</span>
+					<span class="text-[11px] leading-4 text-[var(--color-ink-muted)]">{$t('duplicateModal.skipHint')}</span>
+				</button>
+			</div>
+
+			<div class="mt-0.5 flex justify-end">
+				<button
+					type="button"
+					onclick={cancelDuplicateModal}
+					class="inline-flex h-[32px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] px-3.5 text-xs font-medium text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)] active:scale-[0.97]"
+				>
+					{$t('duplicateModal.cancel')}
+				</button>
+			</div>
+		</div>
+	</div>
 {/if}
 
 {#if showDeleteModal}

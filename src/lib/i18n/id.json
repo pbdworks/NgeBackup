@@ -55,6 +55,8 @@
     "copied": "Disalin",
     "skipped": "Duplikat Dilewati",
     "renamed": "Di-rename",
+    "moved": "Dipindahkan",
+    "allSkippedNotice": "Semua file dilewati karena sudah ada di folder backup sebelumnya. Pilih Backup Ganda atau Pindahkan jika ingin menyimpannya di project ini.",
     "failed": "Gagal",
     "ejected": "Kartu berhasil di-eject dengan aman.",
     "notEjected": "Kartu tetap terpasang.",
@@ -66,6 +68,17 @@
     "deletePlaceholder": "Ketik HAPUS",
     "deleteConfirmWord": "HAPUS",
     "confirmDelete": "Hapus File",
+    "cancel": "Batal"
+  },
+  "duplicateModal": {
+    "title": "File Sudah Pernah Di-backup",
+    "desc": "{count} dari {total} file sudah tersimpan di project sebelumnya ({projects}). Pilih cara menyimpannya ke project ini:",
+    "copyAgain": "Backup Ganda (Salin Lagi)",
+    "copyAgainHint": "Salin penuh ke project ini tanpa mengubah folder lama.",
+    "moveExisting": "Pindahkan dari Backup Lama",
+    "moveExistingHint": "Pindahkan file yang sudah terverifikasi ke project ini dan bersihkan folder lama yang kosong.",
+    "skip": "Lewati Duplikat",
+    "skipHint": "Hanya salin file baru yang belum pernah di-backup.",
     "cancel": "Batal"
   },
   "preview": {

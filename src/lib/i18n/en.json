@@ -55,6 +55,8 @@
     "copied": "Copied",
     "skipped": "Duplicates Skipped",
     "renamed": "Renamed",
+    "moved": "Moved",
+    "allSkippedNotice": "All files were skipped because they already exist in an earlier backup. Choose Copy Again or Move Existing to store them in this project.",
     "failed": "Failed",
     "ejected": "Card safely ejected.",
     "notEjected": "Card remains mounted.",
@@ -66,6 +68,17 @@
     "deletePlaceholder": "Type DELETE",
     "deleteConfirmWord": "DELETE",
     "confirmDelete": "Delete Files",
+    "cancel": "Cancel"
+  },
+  "duplicateModal": {
+    "title": "Files Already Backed Up",
+    "desc": "{count} of {total} files already exist in an earlier project ({projects}). Choose how to handle them for this project:",
+    "copyAgain": "Backup Again (Dual Copy)",
+    "copyAgainHint": "Copy files into this project while keeping the previous backup intact.",
+    "moveExisting": "Move from Existing Backup",
+    "moveExistingHint": "Move the verified files into this project and clean up emptied old folders.",
+    "skip": "Skip Duplicates",
+    "skipHint": "Only copy new files that have not been backed up yet.",
     "cancel": "Cancel"
   },
   "preview": {

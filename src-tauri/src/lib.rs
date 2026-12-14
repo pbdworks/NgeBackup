@@ -4,7 +4,7 @@ mod tray;
 
 use commands::{
     add_destination, cancel_backup, delete_verified, eject_card, get_history, get_settings,
-    get_thumbnail, list_cards, list_media, list_projects, open_external,
+    get_thumbnail, list_cards, list_media, list_projects, open_external, precheck_backup,
     project_folder_basename, remove_destination, save_settings, start_backup,
     update_card_status_in_state,
 };
@@ -91,7 +91,7 @@ impl QueueEventHandler for TauriQueueHandler {
             notify_backup_done(
                 &self.app,
                 &lang,
-                report.copied + report.renamed,
+                report.copied + report.renamed + report.moved,
                 report.skipped,
                 report.bytes_copied,
                 &proj_name,
@@ -336,6 +336,7 @@ pub fn run() {
             remove_destination,
             list_cards,
             list_projects,
+            precheck_backup,
             start_backup,
             cancel_backup,
             list_media,

@@ -1,9 +1,10 @@
 use crate::classify::{scan_and_classify, MediaKind, PlannedFile};
-use crate::index::{BackupHistoryRow, IndexDb};
-use crate::naming::{project_folder_name, unique_dest_name};
+use crate::index::{BackupHistoryRow, IndexDb, IndexedFileMatch};
+use crate::naming::{parse_project_folder, project_folder_name, unique_dest_name};
 use crate::{CoreError, Result};
 use chrono::{NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,21 @@ pub enum BackupTarget {
     New { date: NaiveDate, name: String },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DuplicatePolicy {
+    #[default]
+    Skip,
+    CopyAgain,
+    MoveExisting,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DuplicatePrecheck {
+    pub duplicate_count: usize,
+    pub total_files: usize,
+    pub existing_projects: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupJob {
     pub id: Uuid,
@@ -34,6 +50,8 @@ pub struct BackupJob {
     pub destination_root: PathBuf,
     pub target: BackupTarget,
     pub eject_after: bool,
+    #[serde(default)]
+    pub duplicate_policy: DuplicatePolicy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +80,7 @@ pub struct BackupProgress {
 pub enum FileOutcome {
     Copied,
     Renamed,
+    Moved,
     SkippedDuplicate,
     Failed(String),
 }
@@ -85,6 +104,8 @@ pub struct BackupReport {
     pub copied: usize,
     pub skipped: usize,
     pub renamed: usize,
+    #[serde(default)]
+    pub moved: usize,
     pub failed: usize,
     pub bytes_copied: u64,
     pub cancelled: bool,
@@ -199,6 +220,79 @@ impl<F: FnMut(BackupProgress)> ProgressEmitter<F> {
     }
 }
 
+pub fn resolve_project_path(destination_root: &Path, target: &BackupTarget) -> Result<PathBuf> {
+    match target {
+        BackupTarget::Existing(p) => Ok(p.clone()),
+        BackupTarget::New { date, name } => {
+            let folder = project_folder_name(*date, name)?;
+            Ok(destination_root.join(folder))
+        }
+    }
+}
+
+fn extract_project_display_name(dest_file: &Path) -> Option<String> {
+    let media_dir = dest_file.parent()?;
+    let project_dir = media_dir.parent()?;
+    let folder_name = project_dir.file_name()?.to_str()?;
+    if let Some((_, display)) = parse_project_folder(folder_name) {
+        Some(display)
+    } else {
+        Some(folder_name.to_string())
+    }
+}
+
+pub fn precheck_from_items(
+    items: &[(String, u64)],
+    target_project_path: &Path,
+    index: &IndexDb,
+) -> Result<DuplicatePrecheck> {
+    let mut duplicate_count = 0usize;
+    let mut existing_projects = Vec::new();
+    let mut seen = HashSet::new();
+
+    for (name, size) in items {
+        let matches =
+            index.find_existing_candidates_outside(*size, name, target_project_path)?;
+        if let Some(first) = matches.first() {
+            duplicate_count += 1;
+            if let Some(display) = extract_project_display_name(&first.dest_path) {
+                if seen.insert(display.clone()) {
+                    existing_projects.push(display);
+                }
+            }
+        }
+    }
+
+    Ok(DuplicatePrecheck {
+        duplicate_count,
+        total_files: items.len(),
+        existing_projects,
+    })
+}
+
+pub fn precheck_existing_backups(
+    card_mount: &Path,
+    destination_root: &Path,
+    target: &BackupTarget,
+    index: &IndexDb,
+) -> Result<DuplicatePrecheck> {
+    let target_project_path = resolve_project_path(destination_root, target)?;
+    let planned = scan_and_classify(card_mount)?;
+    let items: Vec<(String, u64)> = planned
+        .iter()
+        .map(|pf| {
+            let name = pf
+                .src
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("file")
+                .to_string();
+            (name, pf.size)
+        })
+        .collect();
+    precheck_from_items(&items, &target_project_path, index)
+}
+
 pub fn run_backup<F>(
     job: &BackupJob,
     index: &IndexDb,
@@ -211,13 +305,7 @@ where
     let started_at = Utc::now().to_rfc3339();
     let mut emitter = ProgressEmitter::new(progress_cb);
 
-    let project_path = match &job.target {
-        BackupTarget::Existing(p) => p.clone(),
-        BackupTarget::New { date, name } => {
-            let folder = project_folder_name(*date, name)?;
-            job.destination_root.join(folder)
-        }
-    };
+    let project_path = resolve_project_path(&job.destination_root, &job.target)?;
 
     emitter.update(
         job,
@@ -237,22 +325,26 @@ where
     if !job.destination_root.exists() {
         fs::create_dir_all(&job.destination_root)?;
     }
-    let available = fs2::available_space(&job.destination_root)?;
-    if available < bytes_total {
-        return Err(CoreError::InsufficientSpace {
-            needed: bytes_total,
-            available,
-        });
+    if job.duplicate_policy != DuplicatePolicy::MoveExisting {
+        let available = fs2::available_space(&job.destination_root)?;
+        if available < bytes_total {
+            return Err(CoreError::InsufficientSpace {
+                needed: bytes_total,
+                available,
+            });
+        }
     }
 
     let mut file_reports = Vec::with_capacity(files_total);
     let mut copied = 0usize;
     let mut skipped = 0usize;
     let mut renamed = 0usize;
+    let mut moved = 0usize;
     let mut failed = 0usize;
     let mut bytes_copied = 0u64;
     let mut bytes_done = 0u64;
     let mut cancelled = false;
+    let mut moved_from_dirs = HashSet::new();
 
     for (idx, pf) in planned.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -289,8 +381,10 @@ where
             index,
             pf,
             &filename,
+            &project_path,
             &target_dir,
             &cancel,
+            &mut moved_from_dirs,
             &mut |phase, chunk_bytes| {
                 bytes_done = bytes_done.saturating_add(chunk_bytes);
                 emitter.update(
@@ -313,6 +407,10 @@ where
                     }
                     FileOutcome::Renamed => {
                         renamed += 1;
+                        bytes_copied = bytes_copied.saturating_add(pf.size);
+                    }
+                    FileOutcome::Moved => {
+                        moved += 1;
                         bytes_copied = bytes_copied.saturating_add(pf.size);
                     }
                     FileOutcome::SkippedDuplicate => {
@@ -339,6 +437,16 @@ where
                     size: pf.size,
                     outcome: FileOutcome::Failed(e.to_string()),
                 });
+            }
+        }
+    }
+
+    if !cancelled {
+        for media_dir in moved_from_dirs {
+            if fs::remove_dir(&media_dir).is_ok() {
+                if let Some(proj_dir) = media_dir.parent() {
+                    let _ = fs::remove_dir(proj_dir);
+                }
             }
         }
     }
@@ -374,7 +482,7 @@ where
         started_at: started_at.clone(),
         finished_at: finished_at.clone(),
         status: status_str.to_string(),
-        copied,
+        copied: copied + moved,
         skipped,
         renamed,
         failed,
@@ -391,6 +499,7 @@ where
         copied,
         skipped,
         renamed,
+        moved,
         failed,
         bytes_copied,
         cancelled,
@@ -400,34 +509,230 @@ where
     })
 }
 
+fn preserve_mtime(path: &Path, mtime_secs: i64) {
+    if mtime_secs >= 0 {
+        if let Ok(f) = OpenOptions::new().write(true).open(path) {
+            let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(mtime_secs as u64);
+            let _ = f.set_times(FileTimes::new().set_modified(mtime));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn move_file_verified(
+    src_existing: &Path,
+    final_dest: &Path,
+    expected_hash: &str,
+    size: u64,
+    mtime_secs: i64,
+    filename: &str,
+    target_dir: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(ProgressPhase, u64),
+) -> Result<()> {
+    if fs::rename(src_existing, final_dest).is_ok() {
+        on_progress(ProgressPhase::Copying, size);
+        return Ok(());
+    }
+
+    // Cross-device fallback: stream-copy, verify checksum, rename, then remove source.
+    let part_path = temp_part_path(target_dir, filename);
+    let copy_res: Result<String> = (|| {
+        let mut src_file = File::open(src_existing)?;
+        let mut part_file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&part_path)?;
+        let mut hasher = Xxh3::new();
+        let mut buf = vec![0u8; CHUNK_SIZE];
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(CoreError::Cancelled);
+            }
+            let n = src_file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            part_file.write_all(&buf[..n])?;
+            hasher.update(&buf[..n]);
+            on_progress(ProgressPhase::Copying, n as u64);
+        }
+        part_file.sync_all()?;
+        advise_dontneed(&part_file);
+        Ok(format_xxh3(hasher.digest()))
+    })();
+
+    let copied_hash = match copy_res {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = fs::remove_file(&part_path);
+            return Err(e);
+        }
+    };
+
+    if copied_hash != expected_hash {
+        let _ = fs::remove_file(&part_path);
+        return Err(CoreError::Io(std::io::Error::other(
+            "VerifyMismatch during cross-device move",
+        )));
+    }
+
+    on_progress(ProgressPhase::Verifying, 0);
+    let verify_hash = match hash_file_with_cancel(&part_path, cancel) {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = fs::remove_file(&part_path);
+            return Err(e);
+        }
+    };
+    if verify_hash != expected_hash {
+        let _ = fs::remove_file(&part_path);
+        return Err(CoreError::Io(std::io::Error::other(
+            "VerifyMismatch after cross-device move",
+        )));
+    }
+
+    if let Err(e) = fs::rename(&part_path, final_dest) {
+        let _ = fs::remove_file(&part_path);
+        return Err(e.into());
+    }
+    preserve_mtime(final_dest, mtime_secs);
+    fs::remove_file(src_existing)?;
+    Ok(())
+}
+
+fn find_verified_move_match(
+    job: &BackupJob,
+    index: &IndexDb,
+    pf: &PlannedFile,
+    filename: &str,
+    project_path: &Path,
+    cancel: &AtomicBool,
+) -> Result<Option<IndexedFileMatch>> {
+    let candidates = index.find_existing_candidates_outside(pf.size, filename, project_path)?;
+    for cand in &candidates {
+        if cand.card_label == job.card_label {
+            if let Ok(meta) = fs::metadata(&cand.dest_path) {
+                if meta.len() == pf.size {
+                    if let Ok(local_hash) = hash_file_with_cancel(&cand.dest_path, cancel) {
+                        if local_hash == cand.hash {
+                            return Ok(Some(cand.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !candidates.is_empty() {
+        let src_hash = hash_file_with_cancel(&pf.src, cancel)?;
+        return index.find_duplicate_match_outside(&src_hash, pf.size, project_path);
+    }
+
+    Ok(None)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn process_single_file(
     job: &BackupJob,
     index: &IndexDb,
     pf: &PlannedFile,
     filename: &str,
+    project_path: &Path,
     target_dir: &Path,
     cancel: &AtomicBool,
+    moved_from_dirs: &mut HashSet<PathBuf>,
     on_progress: &mut dyn FnMut(ProgressPhase, u64),
 ) -> Result<FileReport> {
-    // (a) Global duplicate pre-check by (size, original_name)
-    if index.has_candidate(pf.size, filename)? {
-        let src_hash = hash_file_with_cancel(&pf.src, cancel)?;
-        if let Some(existing_dest) = index.find_duplicate(&src_hash, pf.size)? {
-            return Ok(FileReport {
-                src: pf.src.clone(),
-                dest: Some(existing_dest),
-                hash: Some(src_hash),
-                size: pf.size,
-                outcome: FileOutcome::SkippedDuplicate,
-            });
+    let default_dest = target_dir.join(filename);
+
+    // Same-project fast check so re-running into the exact same folder avoids redundant card reads
+    if let Ok(meta) = fs::metadata(&default_dest) {
+        if meta.len() == pf.size {
+            let src_hash = hash_file_with_cancel(&pf.src, cancel)?;
+            if hash_file_with_cancel(&default_dest, cancel).ok().as_deref() == Some(src_hash.as_str()) {
+                return Ok(FileReport {
+                    src: pf.src.clone(),
+                    dest: Some(default_dest),
+                    hash: Some(src_hash),
+                    size: pf.size,
+                    outcome: FileOutcome::SkippedDuplicate,
+                });
+            }
         }
+    }
+
+    match job.duplicate_policy {
+        DuplicatePolicy::Skip => {
+            if index.has_candidate(pf.size, filename)? {
+                let src_hash = hash_file_with_cancel(&pf.src, cancel)?;
+                if let Some(existing_dest) = index.find_duplicate(&src_hash, pf.size)? {
+                    return Ok(FileReport {
+                        src: pf.src.clone(),
+                        dest: Some(existing_dest),
+                        hash: Some(src_hash),
+                        size: pf.size,
+                        outcome: FileOutcome::SkippedDuplicate,
+                    });
+                }
+            }
+        }
+        DuplicatePolicy::MoveExisting => {
+            if let Some(existing_match) =
+                find_verified_move_match(job, index, pf, filename, project_path, cancel)?
+            {
+                fs::create_dir_all(target_dir)?;
+                let final_dest = if default_dest.exists() {
+                    let existing_hash = hash_file_with_cancel(&default_dest, cancel).ok();
+                    if existing_hash.as_deref() == Some(existing_match.hash.as_str()) {
+                        return Ok(FileReport {
+                            src: pf.src.clone(),
+                            dest: Some(default_dest),
+                            hash: Some(existing_match.hash),
+                            size: pf.size,
+                            outcome: FileOutcome::SkippedDuplicate,
+                        });
+                    }
+                    unique_dest_name(target_dir, filename)
+                } else {
+                    default_dest
+                };
+
+                move_file_verified(
+                    &existing_match.dest_path,
+                    &final_dest,
+                    &existing_match.hash,
+                    pf.size,
+                    pf.mtime_secs,
+                    filename,
+                    target_dir,
+                    cancel,
+                    on_progress,
+                )?;
+
+                let now_str = Utc::now().to_rfc3339();
+                index.update_file_dest(existing_match.id, &final_dest, &now_str)?;
+                if let Some(parent) = existing_match.dest_path.parent() {
+                    moved_from_dirs.insert(parent.to_path_buf());
+                }
+
+                return Ok(FileReport {
+                    src: pf.src.clone(),
+                    dest: Some(final_dest),
+                    hash: Some(existing_match.hash),
+                    size: pf.size,
+                    outcome: FileOutcome::Moved,
+                });
+            }
+        }
+        DuplicatePolicy::CopyAgain => {}
     }
 
     // Create target Photo/ or Video/ directory lazily
     fs::create_dir_all(target_dir)?;
 
-    // (b) Stream copy (4 MiB buffer) to .<name>.ngebackup-part while hashing
+    // Stream copy (4 MiB buffer) to .<name>.ngebackup-part while hashing
     let part_path = temp_part_path(target_dir, filename);
     let copy_result: Result<String> = (|| {
         let mut src_file = File::open(&pf.src)?;
@@ -463,8 +768,14 @@ fn process_single_file(
         }
     };
 
-    // Check global index again after hashing in case original_name differed
-    if let Some(existing_dest) = index.find_duplicate(&src_hash, pf.size)? {
+    // Post-hash duplicate check scoped by policy
+    let dup_after_hash = match job.duplicate_policy {
+        DuplicatePolicy::Skip => index.find_duplicate(&src_hash, pf.size)?,
+        DuplicatePolicy::CopyAgain | DuplicatePolicy::MoveExisting => {
+            index.find_duplicate_in_dir(&src_hash, pf.size, project_path)?
+        }
+    };
+    if let Some(existing_dest) = dup_after_hash {
         let _ = fs::remove_file(&part_path);
         return Ok(FileReport {
             src: pf.src.clone(),
@@ -475,7 +786,7 @@ fn process_single_file(
         });
     }
 
-    // (c) Re-read temp file and verify checksum
+    // Re-read temp file and verify checksum
     on_progress(ProgressPhase::Verifying, 0);
     let verify_hash = match hash_file_with_cancel(&part_path, cancel) {
         Ok(h) => h,
@@ -496,8 +807,7 @@ fn process_single_file(
         });
     }
 
-    // (d) Check collision at final destination
-    let default_dest = target_dir.join(filename);
+    // Check collision at final destination
     let (final_dest, outcome) = if default_dest.exists() {
         let existing_hash = hash_file_with_cancel(&default_dest, cancel).ok();
         if existing_hash.as_deref() == Some(src_hash.as_str()) {
@@ -518,18 +828,12 @@ fn process_single_file(
         (default_dest, FileOutcome::Copied)
     };
 
-    // (e) Rename temp -> final, preserve mtime, insert into index
+    // Rename temp -> final, preserve mtime, insert into index
     if let Err(e) = fs::rename(&part_path, &final_dest) {
         let _ = fs::remove_file(&part_path);
         return Err(e.into());
     }
-
-    if pf.mtime_secs >= 0 {
-        if let Ok(f) = OpenOptions::new().write(true).open(&final_dest) {
-            let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(pf.mtime_secs as u64);
-            let _ = f.set_times(FileTimes::new().set_modified(mtime));
-        }
-    }
+    preserve_mtime(&final_dest, pf.mtime_secs);
 
     let now_str = Utc::now().to_rfc3339();
     index.insert_file(
@@ -560,7 +864,10 @@ pub fn delete_verified_sources(report: &BackupReport) -> Result<usize> {
     let mut deleted = 0usize;
     for f in &report.files {
         match f.outcome {
-            FileOutcome::Copied | FileOutcome::Renamed | FileOutcome::SkippedDuplicate => {
+            FileOutcome::Copied
+            | FileOutcome::Renamed
+            | FileOutcome::Moved
+            | FileOutcome::SkippedDuplicate => {
                 if f.src.exists() {
                     fs::remove_file(&f.src)?;
                     deleted += 1;
