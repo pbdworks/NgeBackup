@@ -1,3 +1,8 @@
+use crate::updater::{
+    check_for_updates as core_check_for_updates,
+    download_and_install_update as core_download_and_install_update, get_app_version_info,
+    AppVersionInfo, UpdateInfo,
+};
 use crate::AppState;
 use chrono::NaiveDate;
 use ngebackup_core::backup::{
@@ -398,6 +403,24 @@ pub fn get_history(
         .index
         .history(limit.unwrap_or(50))
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_app_version() -> AppVersionInfo {
+    get_app_version_info()
+}
+
+#[tauri::command]
+pub async fn check_for_updates() -> Result<UpdateInfo, String> {
+    core_check_for_updates().await
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: AppHandle,
+    info: UpdateInfo,
+) -> Result<String, String> {
+    core_download_and_install_update(&app, info).await
 }
 
 pub fn update_card_status_in_state(

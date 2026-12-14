@@ -9,11 +9,13 @@
 	import SettingsView from '$lib/components/SettingsView.svelte';
 	import { languageSetting, t } from '$lib/i18n';
 	import type {
+		AppVersionInfo,
 		BackupHistoryRow,
 		BackupProgress,
 		BackupReport,
 		Card,
-		Settings
+		Settings,
+		UpdateInfo
 	} from '$lib/types';
 
 	type Tab = 'cards' | 'history' | 'settings';
@@ -44,6 +46,8 @@
 	let progress = $state<BackupProgress | null>(null);
 	let lastReport = $state<BackupReport | null>(null);
 	let errorBanner = $state<string | null>(null);
+	let appVersion = $state<AppVersionInfo | null>(null);
+	let updateInfo = $state<UpdateInfo | null>(null);
 
 	function selectTab(next: Tab) {
 		if (next === activeTab) return;
@@ -98,16 +102,30 @@
 		}
 		updateIndicator();
 
+		let updateTimer: ReturnType<typeof setTimeout> | null = null;
+
 		(async () => {
 			try {
-				const [loadedSettings, loadedCards] = await Promise.all([
+				const [loadedSettings, loadedCards, loadedVersion] = await Promise.all([
 					api.getSettings(),
-					api.listCards()
+					api.listCards(),
+					api.getAppVersion().catch(() => null)
 				]);
 				settings = loadedSettings;
 				languageSetting.set(loadedSettings.language);
 				cards = loadedCards;
+				appVersion = loadedVersion;
 				await refreshHistory();
+
+				updateTimer = setTimeout(() => {
+					api.checkForUpdates()
+						.then((info) => {
+							updateInfo = info;
+						})
+						.catch(() => {
+							// Ignore silent startup check failures when offline
+						});
+				}, 2500);
 
 				unsubs.push(
 					await api.onCardsChanged((next) => {
@@ -140,6 +158,7 @@
 		})();
 
 		return () => {
+			if (updateTimer) clearTimeout(updateTimer);
 			mediaQuery.removeEventListener('change', onMotionChange);
 			resizeObserver?.disconnect();
 			for (const u of unsubs) u();
@@ -181,6 +200,12 @@
 								{cards.length}
 							</span>
 						{/if}
+						{#if tab === 'settings' && updateInfo?.update_available}
+							<span
+								class="ml-1.5 h-1.5 w-1.5 rounded-full bg-[var(--color-ink)]"
+								aria-hidden="true"
+							></span>
+						{/if}
 					</button>
 				{/each}
 			</nav>
@@ -220,8 +245,13 @@
 					{:else}
 						<SettingsView
 							{settings}
+							{appVersion}
+							{updateInfo}
 							onUpdated={(next) => {
 								settings = next;
+							}}
+							onUpdateInfoChange={(next) => {
+								updateInfo = next;
 							}}
 						/>
 					{/if}

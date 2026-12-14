@@ -1,6 +1,6 @@
 [package]
 name = "ngebackup"
-version = "0.0.2-beta"
+version = "0.0.3"
 edition = "2021"
 description = "NgeBackup desktop camera card backup utility"
 
@@ -14,8 +14,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 ngebackup-core = { path = "../crates/ngebackup-core" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"

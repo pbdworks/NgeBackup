@@ -92,7 +92,7 @@ jobs:
           AUTH_HEADER="Authorization: token ${GITEA_TOKEN}"
 
           PRERELEASE="false"
-          if [[ "$TAG" == *-* ]]; then
+          if [[ "$TAG" == *nightly* ]]; then
             PRERELEASE="true"
           fi
 

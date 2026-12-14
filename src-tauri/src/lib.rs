@@ -1,9 +1,11 @@
 mod commands;
 mod notify;
 mod tray;
+mod updater;
 
 use commands::{
-    add_destination, cancel_backup, delete_verified, eject_card, get_history, get_settings,
+    add_destination, cancel_backup, check_for_updates, delete_verified,
+    download_and_install_update, eject_card, get_app_version, get_history, get_settings,
     get_thumbnail, list_cards, list_media, list_projects, open_external, precheck_backup,
     project_folder_basename, remove_destination, save_settings, start_backup,
     update_card_status_in_state,
@@ -345,6 +347,9 @@ pub fn run() {
             delete_verified,
             eject_card,
             get_history,
+            get_app_version,
+            check_for_updates,
+            download_and_install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NgeBackup");

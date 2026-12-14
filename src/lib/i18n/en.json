@@ -128,5 +128,20 @@
     "defaultEject": "Default auto-eject after verified backup",
     "save": "Save Settings",
     "saved": "Settings saved."
+  },
+  "update": {
+    "sectionTitle": "About & Updates",
+    "currentVersion": "Installed version",
+    "checkBtn": "Check for Updates",
+    "checking": "Checking for updates...",
+    "upToDate": "You are on the latest version.",
+    "availableTitle": "Update available: v{version}",
+    "installBtn": "Download & Install Update",
+    "openRelease": "View on GitHub",
+    "phaseDownloading": "Downloading update package...",
+    "phaseVerifying": "Verifying SHA-256 checksum...",
+    "phaseInstalling": "Installing update (enter system password if prompted)...",
+    "phaseDone": "Update installed, restarting...",
+    "noAsset": "No matching package found for this system in the latest release."
   }
 }

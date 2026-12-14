@@ -128,5 +128,20 @@
     "defaultEject": "Default eject otomatis setelah verifikasi sukses",
     "save": "Simpan Pengaturan",
     "saved": "Pengaturan disimpan."
+  },
+  "update": {
+    "sectionTitle": "Tentang & Pembaruan",
+    "currentVersion": "Versi terpasang",
+    "checkBtn": "Cek Pembaruan",
+    "checking": "Memeriksa pembaruan...",
+    "upToDate": "Sudah menggunakan versi terbaru.",
+    "availableTitle": "Pembaruan tersedia: v{version}",
+    "installBtn": "Unduh & Pasang Update",
+    "openRelease": "Lihat di GitHub",
+    "phaseDownloading": "Mengunduh paket update...",
+    "phaseVerifying": "Memverifikasi checksum SHA-256...",
+    "phaseInstalling": "Memasang update (masukkan password sistem jika diminta)...",
+    "phaseDone": "Update terpasang, memulai ulang...",
+    "noAsset": "Paket update untuk sistem ini tidak ditemukan di rilis terbaru."
   }
 }

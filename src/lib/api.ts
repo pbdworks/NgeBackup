@@ -2,6 +2,7 @@ import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import type {
+	AppVersionInfo,
 	BackupErrorEvent,
 	BackupHistoryRow,
 	BackupProgress,
@@ -11,7 +12,9 @@ import type {
 	DuplicatePrecheck,
 	MediaItem,
 	ProjectEntry,
-	Settings
+	Settings,
+	UpdateInfo,
+	UpdateProgress
 } from './types';
 
 export type ProjectChoice =
@@ -47,6 +50,10 @@ export const api = {
 		invoke<number>('delete_verified', { backupId, confirm }),
 	ejectCard: (cardId: string) => invoke<void>('eject_card', { cardId }),
 	getHistory: (limit = 50) => invoke<BackupHistoryRow[]>('get_history', { limit }),
+	getAppVersion: () => invoke<AppVersionInfo>('get_app_version'),
+	checkForUpdates: () => invoke<UpdateInfo>('check_for_updates'),
+	downloadAndInstallUpdate: (info: UpdateInfo) =>
+		invoke<string>('download_and_install_update', { info }),
 
 	pickDirectory: async (): Promise<string | null> => {
 		const selected = await open({ directory: true, multiple: false });
@@ -62,7 +69,9 @@ export const api = {
 	onBackupFinished: (cb: (report: BackupReport) => void): Promise<UnlistenFn> =>
 		listen<BackupReport>('backup-finished', (e) => cb(e.payload)),
 	onBackupError: (cb: (err: BackupErrorEvent) => void): Promise<UnlistenFn> =>
-		listen<BackupErrorEvent>('backup-error', (e) => cb(e.payload))
+		listen<BackupErrorEvent>('backup-error', (e) => cb(e.payload)),
+	onUpdateProgress: (cb: (progress: UpdateProgress) => void): Promise<UnlistenFn> =>
+		listen<UpdateProgress>('update-progress', (e) => cb(e.payload))
 };
 
 export function formatBytes(bytes: number): string {

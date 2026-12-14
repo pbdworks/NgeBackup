@@ -138,3 +138,31 @@ export interface BackupHistoryRow {
 	failed: number;
 	bytes: number;
 }
+
+export interface AppVersionInfo {
+	version: string;
+	install_kind: string;
+	repo_url: string;
+}
+
+export interface UpdateInfo {
+	current_version: string;
+	latest_version: string;
+	update_available: boolean;
+	is_prerelease: boolean;
+	install_kind: string;
+	release_name: string;
+	release_notes: string;
+	release_url: string;
+	published_at: string | null;
+	asset_name: string | null;
+	asset_size: number | null;
+	download_url: string | null;
+	checksum_url: string | null;
+}
+
+export interface UpdateProgress {
+	phase: 'Downloading' | 'Verifying' | 'Installing' | 'Done' | string;
+	downloaded: number;
+	total: number | null;
+}

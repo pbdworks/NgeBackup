@@ -86,9 +86,9 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          PRE_FLAG=""
-          if [[ "$TAG" == *-* ]]; then
-            PRE_FLAG="--prerelease"
+          RELEASE_FLAG="--latest"
+          if [[ "$TAG" == *nightly* ]]; then
+            RELEASE_FLAG="--prerelease"
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -97,5 +97,5 @@ jobs:
             gh release create "$TAG" dist-release/* \
               --title "NgeBackup $TAG" \
               --generate-notes \
-              $PRE_FLAG
+              $RELEASE_FLAG
           fi
