@@ -1,15 +1,25 @@
 <script lang="ts">
-	import { fade } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+	import { fade, scale, slide } from 'svelte/transition';
 	import { api, formatBytes } from '$lib/api';
 	import { t } from '$lib/i18n';
 	import type { BackupHistoryRow } from '$lib/types';
 	import StatusBadge, { type MonochromeStatus } from './StatusBadge.svelte';
 
-	let { history }: { history: BackupHistoryRow[] } = $props();
+	let {
+		history,
+		onHistoryChange
+	}: {
+		history: BackupHistoryRow[];
+		onHistoryChange?: (next: BackupHistoryRow[]) => void;
+	} = $props();
 
 	let openingId = $state<string | null>(null);
 	let openErrorId = $state<string | null>(null);
 	let errorTimer: ReturnType<typeof setTimeout> | null = null;
+	let deletingId = $state<string | null>(null);
+	let clearingAll = $state(false);
+	let showClearModal = $state(false);
 
 	function formatDate(iso: string): string {
 		const d = new Date(iso);
@@ -56,6 +66,31 @@
 		}
 	}
 
+	async function handleDeleteItem(id: string) {
+		if (deletingId) return;
+		deletingId = id;
+		try {
+			await api.deleteHistoryItem(id);
+			onHistoryChange?.(history.filter((r) => r.id !== id));
+		} catch {
+			// Ignore delete failure if DB unavailable
+		} finally {
+			deletingId = null;
+		}
+	}
+
+	async function handleConfirmClearAll() {
+		if (clearingAll) return;
+		clearingAll = true;
+		try {
+			await api.clearHistory();
+			onHistoryChange?.([]);
+			showClearModal = false;
+		} finally {
+			clearingAll = false;
+		}
+	}
+
 	function statusLabel(status: string): string {
 		if (status === 'done') return $t('history.statusDone');
 		if (status === 'cancelled') return $t('history.statusCancelled');
@@ -70,9 +105,20 @@
 </script>
 
 <div class="flex flex-col gap-2.5">
-	<h2 class="pb-0.5 font-display text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-muted)]">
-		{$t('history.title')}
-	</h2>
+	<div class="flex items-center justify-between gap-2 pb-0.5">
+		<h2 class="font-display text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-ink-muted)]">
+			{$t('history.title')}
+		</h2>
+		{#if history.length > 0}
+			<button
+				type="button"
+				onclick={() => (showClearModal = true)}
+				class="cursor-pointer rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)] active:scale-[0.97]"
+			>
+				{$t('history.clearAll')}
+			</button>
+		{/if}
+	</div>
 
 	{#if history.length === 0}
 		<div class="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center text-xs text-[var(--color-ink-muted)]">
@@ -81,7 +127,10 @@
 	{:else}
 		<div class="flex flex-col gap-2.5">
 			{#each history as row (row.id)}
-				<div class="flex flex-col gap-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 transition-colors duration-150 hover:border-[var(--color-ink-muted)]">
+				<div
+					out:slide={{ duration: 180, easing: cubicOut }}
+					class="flex flex-col gap-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-3 transition-colors duration-150 hover:border-[var(--color-ink-muted)]"
+				>
 					<div class="flex items-center justify-between gap-2">
 						<span class="truncate font-display text-[13.5px] font-semibold leading-[18px] tracking-[-0.01em] text-[var(--color-ink)]">
 							{projectDisplayName(row.project_path)}
@@ -115,17 +164,31 @@
 							</span>
 						</div>
 
-						<button
-							type="button"
-							onclick={() => handleOpenFolder(row)}
-							disabled={openingId === row.id}
-							class="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] transition-all duration-150 hover:border-[var(--color-ink)] hover:bg-[var(--color-surface)] active:scale-[0.97] disabled:opacity-50"
-						>
-							<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-								<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8a1.5 1.5 0 0 1 1.15.54l.6.72a1 1 0 0 0 .77.36H12.5A1.5 1.5 0 0 1 14 6.12v5.38A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
-							</svg>
-							{$t('history.openFolder')}
-						</button>
+						<div class="flex shrink-0 items-center gap-1.5">
+							<button
+								type="button"
+								onclick={() => handleOpenFolder(row)}
+								disabled={openingId === row.id}
+								class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-ink)] transition-all duration-150 hover:border-[var(--color-ink)] hover:bg-[var(--color-surface)] active:scale-[0.97] disabled:opacity-50"
+							>
+								<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8a1.5 1.5 0 0 1 1.15.54l.6.72a1 1 0 0 0 .77.36H12.5A1.5 1.5 0 0 1 14 6.12v5.38A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
+								</svg>
+								{$t('history.openFolder')}
+							</button>
+							<button
+								type="button"
+								onclick={() => handleDeleteItem(row.id)}
+								disabled={deletingId === row.id}
+								title={$t('history.deleteItem')}
+								aria-label={$t('history.deleteItem')}
+								class="inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink-muted)] transition-all duration-150 hover:border-[var(--color-ink)] hover:text-[var(--color-ink)] active:scale-[0.95] disabled:opacity-40"
+							>
+								<svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M3 4.5h10M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5m-5.5 0 .6 8a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8" />
+								</svg>
+							</button>
+						</div>
 					</div>
 
 					{#if openErrorId === row.id}
@@ -141,3 +204,42 @@
 		</div>
 	{/if}
 </div>
+
+{#if showClearModal}
+	<div
+		transition:fade={{ duration: 150 }}
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-5"
+		role="dialog"
+		aria-modal="true"
+	>
+		<div
+			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
+			class="flex w-full max-w-[360px] flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-[18px]"
+		>
+			<h3 class="font-display text-[15px] font-bold leading-5 text-[var(--color-ink)]">
+				{$t('history.clearModalTitle')}
+			</h3>
+			<p class="text-xs leading-[18px] text-[var(--color-ink-muted)]">
+				{$t('history.clearModalDesc')}
+			</p>
+			<div class="mt-1 flex justify-end gap-2">
+				<button
+					type="button"
+					disabled={clearingAll}
+					onclick={() => (showClearModal = false)}
+					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] px-4 text-[13px] font-medium text-[var(--color-ink-muted)] transition-all duration-150 hover:bg-[var(--color-subtle)] hover:text-[var(--color-ink)] active:scale-[0.97] disabled:opacity-40"
+				>
+					{$t('history.cancel')}
+				</button>
+				<button
+					type="button"
+					disabled={clearingAll}
+					onclick={handleConfirmClearAll}
+					class="inline-flex h-[34px] cursor-pointer items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-4 text-[13px] font-medium text-[var(--color-on-accent)] transition-all duration-150 hover:opacity-90 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
+				>
+					{$t('history.confirmClear')}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}

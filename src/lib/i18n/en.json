@@ -105,7 +105,13 @@
     "statusCancelled": "Cancelled",
     "duration": "Total time",
     "openFolder": "Open Folder",
-    "openFolderError": "Folder not found or drive is not connected."
+    "openFolderError": "Folder not found or drive is not connected.",
+    "deleteItem": "Delete this history entry",
+    "clearAll": "Clear All",
+    "clearModalTitle": "Clear All Backup History?",
+    "clearModalDesc": "Only the history log in the app will be removed. Your backed-up files on disk remain completely untouched.",
+    "confirmClear": "Clear All",
+    "cancel": "Cancel"
   },
   "settings": {
     "title": "Settings",

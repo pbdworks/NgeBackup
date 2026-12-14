@@ -406,6 +406,16 @@ pub fn get_history(
 }
 
 #[tauri::command]
+pub fn delete_history_item(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    state.index.delete_backup(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>) -> Result<usize, String> {
+    state.index.clear_backups().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn get_app_version() -> AppVersionInfo {
     get_app_version_info()
 }

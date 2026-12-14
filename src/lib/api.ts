@@ -50,6 +50,8 @@ export const api = {
 		invoke<number>('delete_verified', { backupId, confirm }),
 	ejectCard: (cardId: string) => invoke<void>('eject_card', { cardId }),
 	getHistory: (limit = 50) => invoke<BackupHistoryRow[]>('get_history', { limit }),
+	deleteHistoryItem: (id: string) => invoke<boolean>('delete_history_item', { id }),
+	clearHistory: () => invoke<number>('clear_history'),
 	getAppVersion: () => invoke<AppVersionInfo>('get_app_version'),
 	checkForUpdates: () => invoke<UpdateInfo>('check_for_updates'),
 	downloadAndInstallUpdate: (info: UpdateInfo) =>

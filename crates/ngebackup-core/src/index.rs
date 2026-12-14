@@ -298,4 +298,16 @@ impl IndexDb {
         }
         Ok(out)
     }
+
+    pub fn delete_backup(&self, id: &str) -> Result<bool> {
+        let conn = self.conn.lock().expect("index mutex poisoned");
+        let affected = conn.execute("DELETE FROM backups WHERE id = ?1", params![id])?;
+        Ok(affected > 0)
+    }
+
+    pub fn clear_backups(&self) -> Result<usize> {
+        let conn = self.conn.lock().expect("index mutex poisoned");
+        let affected = conn.execute("DELETE FROM backups", [])?;
+        Ok(affected)
+    }
 }

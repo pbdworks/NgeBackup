@@ -5,7 +5,7 @@ use ngebackup_core::backup::{
 };
 use ngebackup_core::card::{detect_camera_card, inspect_card_fast, CardKind};
 use ngebackup_core::classify::{scan_and_classify, MediaKind};
-use ngebackup_core::index::IndexDb;
+use ngebackup_core::index::{BackupHistoryRow, IndexDb};
 use ngebackup_core::mounts::{
     gvfs_camera_label, parse_mountinfo, scan_gvfs_camera_mounts, unescape_mount_field,
     DriveWatcher, MountEvent, MountWatcher,
@@ -666,4 +666,67 @@ fn test_duplicate_policy_move_existing_and_precheck() {
 
     // Emptied old folder should be cleaned up automatically
     assert!(!dest_old.join("2026-12-13_Test Backup").exists());
+}
+
+#[test]
+fn test_delete_and_clear_history() {
+    let root = tempdir().unwrap();
+    let db_path = root.path().join("index.db");
+    let dest_file = root.path().join("Photo/DSC_0001.JPG");
+    write_bytes(&dest_file, b"photo-one");
+
+    let index = IndexDb::open(&db_path).unwrap();
+    index
+        .insert_file(
+            "abc123",
+            9,
+            "DSC_0001.JPG",
+            &dest_file,
+            "CARD_1",
+            "2026-12-14T10:00:00Z",
+        )
+        .unwrap();
+
+    for (id, name, started) in [
+        ("h1", "ProjOne", "2026-12-14T10:00:00Z"),
+        ("h2", "ProjTwo", "2026-12-14T11:00:00Z"),
+    ] {
+        index
+            .record_backup(&BackupHistoryRow {
+                id: id.into(),
+                card_label: "CARD_1".into(),
+                card_uuid: None,
+                project_path: root.path().join(name).to_string_lossy().into_owned(),
+                destination_name: "SSD".into(),
+                started_at: started.into(),
+                finished_at: started.into(),
+                status: "done".into(),
+                copied: 1,
+                skipped: 0,
+                renamed: 0,
+                failed: 0,
+                bytes: 9,
+            })
+            .unwrap();
+    }
+
+    assert_eq!(index.history(10).unwrap().len(), 2);
+    assert!(index.delete_backup("h1").unwrap());
+    assert!(!index.delete_backup("h1").unwrap());
+
+    let remaining = index.history(10).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, "h2");
+
+    // Deleting history must NOT affect the indexed files table or disk files
+    assert!(dest_file.exists());
+    assert_eq!(
+        index.find_duplicate("abc123", 9).unwrap(),
+        Some(dest_file.clone())
+    );
+
+    let cleared = index.clear_backups().unwrap();
+    assert_eq!(cleared, 1);
+    assert!(index.history(10).unwrap().is_empty());
+    assert_eq!(index.find_duplicate("abc123", 9).unwrap(), Some(dest_file));
 }

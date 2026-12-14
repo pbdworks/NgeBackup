@@ -105,7 +105,13 @@
     "statusCancelled": "Dibatalkan",
     "duration": "Total waktu",
     "openFolder": "Buka Folder",
-    "openFolderError": "Folder tidak ditemukan atau drive belum terhubung."
+    "openFolderError": "Folder tidak ditemukan atau drive belum terhubung.",
+    "deleteItem": "Hapus riwayat ini",
+    "clearAll": "Hapus Semua",
+    "clearModalTitle": "Hapus Semua Riwayat Backup?",
+    "clearModalDesc": "Hanya daftar riwayat di aplikasi yang akan dihapus. File backup di folder tujuan tetap aman dan tidak disentuh.",
+    "confirmClear": "Hapus Semua",
+    "cancel": "Batal"
   },
   "settings": {
     "title": "Pengaturan",

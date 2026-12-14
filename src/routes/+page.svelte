@@ -241,7 +241,12 @@
 							}}
 						/>
 					{:else if activeTab === 'history'}
-						<HistoryView {history} />
+						<HistoryView
+							{history}
+							onHistoryChange={(next) => {
+								history = next;
+							}}
+						/>
 					{:else}
 						<SettingsView
 							{settings}
